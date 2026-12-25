@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文文档](README_CN.md)
 
-自动化编译 OpenSSL / libssh / libvncserver / llama.cpp 为 Apple 平台 XCFramework — 每日自动检测依赖版本更新并推送到目标仓库。
+自动化编译 OpenSSL / libssh / libvncserver / curl / llama.cpp 为 Apple 平台 XCFramework — 每日自动检测依赖版本更新并推送到目标仓库。
 
 > 本库为 [FoxTerm](https://foxterm.app/) APP 专用核心组件，欢迎下载使用：[https://foxterm.app/](https://foxterm.app/)
 
@@ -19,9 +19,9 @@ graph LR
     A["🔍 每日检查\n版本更新"] -->|新版本| B["⚙️ macOS 15\n构建"]
     B --> C["🚀 推送到\n目标仓库"]
 
-    A -.->|API| A1["OpenSSL · GitLab · GitHub"]
-    B -.->|产物| B1["OpenSSL · CSSH · VNC · Llama"]
-    C -.->|目标| C1["foxterm/OpenSSL · SSH · VNC · Llama"]
+    A -.->|API| A1["OpenSSL · GitLab · GitHub · curl.se"]
+    B -.->|产物| B1["OpenSSL · CSSH · VNC · Curl · Llama"]
+    C -.->|目标| C1["foxterm/OpenSSL · SSH · VNC · curl · Llama"]
 
     style A fill:#e8f5e9,stroke:#4caf50,color:#1b5e20
     style B fill:#e3f2fd,stroke:#2196f3,color:#0d47a1
@@ -34,6 +34,7 @@ graph LR
 | `OpenSSL.xcframework` | [openssl/openssl](https://github.com/openssl/openssl) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/OpenSSL](https://github.com/foxterm/OpenSSL) |
 | `libssh.xcframework` | [libssh/libssh](https://gitlab.com/libssh/libssh-mirror) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/SSH](https://github.com/foxterm/SSH) |
 | `libvncclient.xcframework` | [LibVNC/libvncserver](https://github.com/LibVNC/libvncserver) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/VNC](https://github.com/foxterm/VNC) |
+| `curl.xcframework` | [curl/curl](https://github.com/curl/curl) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/curl](https://github.com/foxterm/curl) |
 | `llama.xcframework` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/Llama](https://github.com/foxterm/Llama) |
 
 ## 核心特性
@@ -59,6 +60,7 @@ OpenSSL 编译采用激进的裁剪策略，仅保留 FoxTerm 实际使用的 AP
 | OpenSSL | GitHub Tags API | `api.github.com/repos/openssl/openssl/tags` |
 | libssh | GitLab Tags API | `gitlab.com/api/v4/projects/libssh%2Flibssh-mirror/repository/tags` |
 | libvncserver | Commit SHA 对比 | `api.github.com/repos/LibVNC/libvncserver/commits/master` |
+| curl | 官方版本信息 | `curl.se/info` |
 | llama.cpp | GitHub Latest Release | `api.github.com/repos/ggml-org/llama.cpp/releases/latest` |
 
 发现新版本时自动：
@@ -107,6 +109,11 @@ graph TD
 │   ├─ 编译 (4 个架构)
 │   └─ 打包 xcframework
 │
+├─▶ 构建 Curl (libcurl)
+│   ├─ 链接 OpenSSL 产物 (不重复打包 OpenSSL)
+│   ├─ 编译 (4 个架构)
+│   └─ 打包 xcframework
+│
 ├─▶ 构建 Llama (llama.cpp)
 │   └─ 直接运行官方 build-xcframework.sh (ios-sim ios-device macos) → llama.xcframework
 │
@@ -114,6 +121,7 @@ graph TD
     ├─ foxterm/OpenSSL ← OpenSSL.xcframework
     ├─ foxterm/SSH ← libssh.xcframework
     ├─ foxterm/VNC ← libvncclient.xcframework
+    ├─ foxterm/curl ← curl.xcframework
     └─ foxterm/Llama ← llama.xcframework
 ```
 
@@ -136,6 +144,12 @@ gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_lib
 
 # 仅 VNC (需要 OpenSSL 缓存)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=vnc
+
+# 仅 Curl (需要 OpenSSL 缓存)
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=curl
+
+# OpenSSL + Curl
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=openssl+curl
 
 # 仅 Llama (独立构建，无需 OpenSSL)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=llama
@@ -176,6 +190,14 @@ cd VNC
 bash build_xcframework.sh
 ```
 
+### 编译 Curl (libcurl)
+
+```bash
+cd Curl
+# 确保 OpenSSL 已编译到 ../OpenSSL/openssl_xcframework_build/
+bash build_xcframework.sh
+```
+
 ### 编译 Llama (llama.cpp)
 
 本仓库不维护 llama.cpp 构建脚本，**直接使用官方 build-xcframework.sh**：
@@ -208,6 +230,9 @@ xcframework_build/
 ├── VNC/
 │   ├── build_xcframework.sh          # libvncserver 构建脚本
 │   └── xcframework_build/            # 构建产物 (gitignored)
+├── Curl/
+│   ├── build_xcframework.sh          # curl 构建脚本
+│   └── xcframework_build/            # 构建产物 (gitignored)
 ├── vnc_master_hash.txt               # libvncserver master 分支追踪
 ├── llama_version.txt                 # llama.cpp 版本追踪 (CI 维护)
 ├── README.md                         # 英文文档
@@ -222,6 +247,7 @@ xcframework_build/
 |------|------|--------|
 | `OPENSSL_VERSION` | OpenSSL 版本标签 | `openssl-4.1.0` |
 | `LIBSSH_VERSION` | libssh 版本号 | `0.12.2` |
+| `CURL_VERSION` | curl 版本号 | `8.24.0` |
 | `OPENSSL_BUILD_DIR` | OpenSSL 产物路径 (CI 用) | 脚本相对路径 |
 
 > 注：Llama 版本通过 `llama_version.txt` 追踪（CI 从 llama.cpp GitHub Latest Release 自动更新），无本地版本变量。
@@ -241,6 +267,7 @@ PAT 需要 `repo` 权限，用于推送构建产物到：
 - `foxterm/OpenSSL`
 - `foxterm/SSH`
 - `foxterm/VNC`
+- `foxterm/curl`
 - `foxterm/Llama`
 
 ## 技术细节
@@ -279,6 +306,17 @@ VNC 构建包含以下静态链接的依赖：
 - libpng
 - LZO 2.10
 
+### curl 构建方式
+
+`Curl/build_xcframework.sh` 改自 [greatfire/curl-apple](https://github.com/greatfire/curl-apple/blob/main/build-apple.sh)：
+
+- 下载 curl 官方发布包 `curl-<version>.tar.gz`
+- 每个架构以 `--with-openssl` 静态编译 libcurl，复用 `OpenSSL/openssl_xcframework_build` 中按架构的 OpenSSL 产物
+- 关闭 PSL、IDN2、nghttp2/nghttp3/ngtcp2、Brotli、zstd、GSS-API、LDAP 等可选外部依赖，保证构建结果稳定可控
+- 输出 `curl.xcframework` (静态库切片 + `curl/` 头文件 + `module.modulemap`)；**不内嵌 OpenSSL**，使用方链接 `foxterm/OpenSSL` 即可，避免 OpenSSL 符号重复
+- 可选的 zlib 支持使用 Apple SDK 自带的系统 zlib
+- 使用方需链接 `curl`、`OpenSSL`、`z`，macOS 切片还需 `CoreFoundation` / `CoreServices` / `SystemConfiguration`
+
 ### llama.cpp 构建方式
 
 Llama 构建**直接运行官方 [build-xcframework.sh](https://github.com/ggml-org/llama.cpp/blob/master/build-xcframework.sh)**（本仓库不维护自定义构建脚本）：
@@ -301,4 +339,5 @@ Llama 构建**直接运行官方 [build-xcframework.sh](https://github.com/ggml-
 - OpenSSL: [Apache License 2.0](https://github.com/openssl/openssl/blob/master/LICENSE.txt)
 - libssh: [LGPL 2.1](https://gitlab.com/libssh/libssh-mirror/-/blob/master/COPYING)
 - libvncserver: [GPL 2.0](https://github.com/LibVNC/libvncserver/blob/master/COPYING)
+- curl: [curl License](https://github.com/curl/curl/blob/master/COPYING)
 - llama.cpp: [MIT](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)

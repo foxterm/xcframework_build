@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文文档](README_CN.md)
 
-Automated compilation of OpenSSL / libssh / libvncserver / llama.cpp into Apple platform XCFrameworks — with daily dependency version checks and auto-push to target repositories.
+Automated compilation of OpenSSL / libssh / libvncserver / curl / llama.cpp into Apple platform XCFrameworks — with daily dependency version checks and auto-push to target repositories.
 
 > This library is a dedicated core component for the [FoxTerm](https://foxterm.app/) app. Download it here: [https://foxterm.app/](https://foxterm.app/)
 
@@ -19,9 +19,9 @@ graph LR
     A["🔍 Check Daily\nVersion Update"] -->|new version| B["⚙️ Build on\nmacOS 15 Runner"]
     B --> C["🚀 Push to\nRepositories"]
 
-    A -.->|APIs| A1["OpenSSL · GitLab · GitHub"]
-    B -.->|Artifacts| B1["OpenSSL · CSSH · VNC · Llama"]
-    C -.->|Targets| C1["foxterm/OpenSSL · SSH · VNC · Llama"]
+    A -.->|APIs| A1["OpenSSL · GitLab · GitHub · curl.se"]
+    B -.->|Artifacts| B1["OpenSSL · CSSH · VNC · Curl · Llama"]
+    C -.->|Targets| C1["foxterm/OpenSSL · SSH · VNC · curl · Llama"]
 
     style A fill:#e8f5e9,stroke:#4caf50,color:#1b5e20
     style B fill:#e3f2fd,stroke:#2196f3,color:#0d47a1
@@ -35,6 +35,7 @@ graph LR
 | `OpenSSL.xcframework` | [openssl/openssl](https://github.com/openssl/openssl) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/OpenSSL](https://github.com/foxterm/OpenSSL) |
 | `libssh.xcframework` | [libssh/libssh](https://gitlab.com/libssh/libssh-mirror) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/SSH](https://github.com/foxterm/SSH) |
 | `libvncclient.xcframework` | [LibVNC/libvncserver](https://github.com/LibVNC/libvncserver) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/VNC](https://github.com/foxterm/VNC) |
+| `curl.xcframework` | [curl/curl](https://github.com/curl/curl) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/curl](https://github.com/foxterm/curl) |
 | `llama.xcframework` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/Llama](https://github.com/foxterm/Llama) |
 
 ## Core Features
@@ -60,6 +61,7 @@ Automatically checks for dependency updates daily at UTC 00:00:
 | OpenSSL | GitHub Tags API | `api.github.com/repos/openssl/openssl/tags` |
 | libssh | GitLab Tags API | `gitlab.com/api/v4/projects/libssh%2Flibssh-mirror/repository/tags` |
 | libvncserver | Commit SHA Comparison | `api.github.com/repos/LibVNC/libvncserver/commits/master` |
+| curl | Official version feed | `curl.se/info` |
 | llama.cpp | GitHub Latest Release | `api.github.com/repos/ggml-org/llama.cpp/releases/latest` |
 
 When new versions are detected, automatically:
@@ -108,6 +110,11 @@ Build XCFrameworks Workflow
 │   ├─ Compile (4 architectures)
 │   └─ Package xcframework
 │
+├─▶ Build Curl (libcurl)
+│   ├─ Link against OpenSSL artifacts (no bundled OpenSSL)
+│   ├─ Compile (4 architectures)
+│   └─ Package xcframework
+│
 ├─▶ Build Llama (llama.cpp)
 │   └─ Run official build-xcframework.sh (ios-sim ios-device macos) → llama.xcframework
 │
@@ -115,6 +122,7 @@ Build XCFrameworks Workflow
     ├─ foxterm/OpenSSL ← OpenSSL.xcframework
     ├─ foxterm/SSH ← libssh.xcframework
     ├─ foxterm/VNC ← libvncclient.xcframework
+    ├─ foxterm/curl ← curl.xcframework
     └─ foxterm/Llama ← llama.xcframework
 ```
 
@@ -137,6 +145,12 @@ gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_lib
 
 # VNC only (requires OpenSSL cache)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=vnc
+
+# Curl only (requires OpenSSL cache)
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=curl
+
+# OpenSSL + Curl
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=openssl+curl
 
 # Llama only (standalone, no OpenSSL needed)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=llama
@@ -177,6 +191,14 @@ cd VNC
 bash build_xcframework.sh
 ```
 
+### Build Curl (libcurl)
+
+```bash
+cd Curl
+# Ensure OpenSSL is built to ../OpenSSL/openssl_xcframework_build/
+bash build_xcframework.sh
+```
+
 ### Build Llama (llama.cpp)
 
 Uses the official llama.cpp build script (no custom build script in this repo):
@@ -209,6 +231,9 @@ xcframework_build/
 ├── VNC/
 │   ├── build_xcframework.sh          # libvncserver build script
 │   └── xcframework_build/            # Build artifacts (gitignored)
+├── Curl/
+│   ├── build_xcframework.sh          # curl build script
+│   └── xcframework_build/            # Build artifacts (gitignored)
 ├── vnc_master_hash.txt               # libvncserver master branch tracking
 ├── llama_version.txt                 # llama.cpp version tracking (CI-maintained)
 ├── README.md                         # English documentation
@@ -223,6 +248,7 @@ Build scripts support overriding default configuration via environment variables
 |----------|-------------|---------------|
 | `OPENSSL_VERSION` | OpenSSL version tag | `openssl-4.1.0` |
 | `LIBSSH_VERSION` | libssh version number | `0.12.2` |
+| `CURL_VERSION` | curl version number | `8.24.0` |
 | `OPENSSL_BUILD_DIR` | OpenSSL artifacts path (for CI) | Script relative path |
 
 > Note: Llama version is tracked via `llama_version.txt` (updated by CI from llama.cpp GitHub Latest Release). No local version variable.
@@ -242,6 +268,7 @@ PAT requires `repo` permission, used to push build artifacts to:
 - `foxterm/OpenSSL`
 - `foxterm/SSH`
 - `foxterm/VNC`
+- `foxterm/curl`
 - `foxterm/Llama`
 
 ## Technical Details
@@ -280,6 +307,17 @@ VNC build includes the following statically linked dependencies:
 - libpng
 - LZO 2.10
 
+### curl Build Approach
+
+`Curl/build_xcframework.sh` is adapted from [greatfire/curl-apple](https://github.com/greatfire/curl-apple/blob/main/build-apple.sh):
+
+- Downloads the official `curl-<version>.tar.gz` release
+- Configures a static libcurl per architecture with `--with-openssl`, reusing the per-target OpenSSL artifacts from `OpenSSL/openssl_xcframework_build`
+- Disables optional external dependencies (PSL, IDN2, nghttp2/nghttp3/ngtcp2, Brotli, zstd, GSS-API, LDAP) for a predictable, self-contained build
+- Outputs `curl.xcframework` (library slices + `curl/` headers + `module.modulemap`); OpenSSL is **not** bundled, so consumers link `foxterm/OpenSSL` (no duplicate OpenSSL symbols)
+- Optional zlib support uses the system zlib from the Apple SDK
+- Consumers link `curl`, `OpenSSL`, `z`, and (macOS slice) `CoreFoundation` / `CoreServices` / `SystemConfiguration`
+
 ### llama.cpp Build Approach
 
 The Llama build **runs the official llama.cpp [build-xcframework.sh](https://github.com/ggml-org/llama.cpp/blob/master/build-xcframework.sh) directly** (no custom build script):
@@ -302,4 +340,5 @@ Build scripts are licensed under the MIT License. Each dependency library follow
 - OpenSSL: [Apache License 2.0](https://github.com/openssl/openssl/blob/master/LICENSE.txt)
 - libssh: [LGPL 2.1](https://gitlab.com/libssh/libssh-mirror/-/blob/master/COPYING)
 - libvncserver: [GPL 2.0](https://github.com/LibVNC/libvncserver/blob/master/COPYING)
+- curl: [curl License](https://github.com/curl/curl/blob/master/COPYING)
 - llama.cpp: [MIT](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)

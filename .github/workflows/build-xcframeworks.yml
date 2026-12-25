@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       build_libs:
-        description: 'Libraries to build: all, openssl, cssh, vnc, llama, openssl+cssh, openssl+vnc'
+        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, openssl+cssh, openssl+vnc, openssl+curl'
         default: 'all'
         type: string
   workflow_dispatch:
     inputs:
       build_libs:
-        description: 'Libraries to build: all, openssl, cssh, vnc, llama, openssl+cssh, openssl+vnc'
+        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, openssl+cssh, openssl+vnc, openssl+curl'
         default: 'all'
         type: string
 
@@ -27,7 +27,7 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
       # ================================================================
-      # OpenSSL — 版本标签始终计算，缓存始终恢复（CSSH/VNC 依赖产物）
+      # OpenSSL — 版本标签始终计算，缓存始终恢复（CSSH/VNC/curl 依赖产物）
       # ================================================================
       - name: Get OpenSSL version tag
         run: |
@@ -106,6 +106,39 @@ jobs:
           bash build_xcframework.sh
 
       # ================================================================
+      # curl (libcurl) — 复用 OpenSSL 产物
+      #   参考: https://github.com/greatfire/curl-apple/blob/main/build-apple.sh
+      # ================================================================
+      - name: Get curl version tag
+        run: |
+          VERSION=$(grep -E '^CURL_VERSION=' Curl/build_xcframework.sh | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          echo "CURL_VERSION_TAG=${VERSION}" >> "$GITHUB_ENV"
+          echo "curl version: ${VERSION}"
+
+      - name: Cache curl sources
+        if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'curl')
+        uses: actions/cache@v6
+        with:
+          path: Curl/xcframework_build/sources/
+          key: curl-sources-${{ env.CURL_VERSION_TAG }}
+
+      - name: Build curl (libcurl)
+        if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'curl')
+        working-directory: ./Curl
+        env:
+          OPENSSL_BUILD_DIR: ${{ github.workspace }}/OpenSSL/openssl_xcframework_build
+        run: |
+          echo "OPENSSL_BUILD_DIR=${OPENSSL_BUILD_DIR}"
+          ls -la "${OPENSSL_BUILD_DIR}/build/" || echo "OpenSSL build dir not found!"
+          bash build_xcframework.sh
+
+      - name: Report curl sizes
+        if: always()
+        run: |
+          echo "=== curl xcframework ==="
+          ls -lh Curl/xcframework/curl.xcframework/ 2>/dev/null || echo "Not found"
+
+      # ================================================================
       # Llama (llama.cpp) — 使用 llama.cpp 官方 build-xcframework.sh 编译
       #   ./build-xcframework.sh ios-sim ios-device macos
       #   官方脚本输出: llama.cpp/build-apple/llama.xcframework
@@ -177,6 +210,8 @@ jobs:
             cp -R CSSH/xcframework/libssh.xcframework xcframeworks/
           [ -d "VNC/xcframework/libvncclient.xcframework" ] && \
             cp -R VNC/xcframework/libvncclient.xcframework xcframeworks/
+          [ -d "Curl/xcframework/curl.xcframework" ] && \
+            cp -R Curl/xcframework/curl.xcframework xcframeworks/
           [ -d "Llama/xcframework/llama.xcframework" ] && \
             cp -R Llama/xcframework/llama.xcframework xcframeworks/
           echo "=== Built xcframeworks ==="
@@ -265,6 +300,57 @@ jobs:
             echo "✓ 已推送 llama.xcframework 到 foxterm/Llama"
           else
             echo "→ llama 无变更，跳过"
+          fi
+
+      - name: Push curl to foxterm/curl
+        if: success() && hashFiles('xcframeworks/curl.xcframework') != ''
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          cd /tmp
+          rm -rf curl
+          if ! git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/foxterm/curl.git" curl 2>/dev/null; then
+            echo "→ foxterm/curl 仓库不存在，正在创建..."
+            GH_TOKEN="${GH_PAT}" gh repo create foxterm/curl --public \
+              --description "curl.xcframework for FoxTerm"
+            git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/foxterm/curl.git" curl
+          fi
+          cd curl
+          rm -rf curl.xcframework
+          cp -R ${GITHUB_WORKSPACE}/xcframeworks/curl.xcframework .
+          if [ ! -f Package.swift ]; then
+            cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.10
+          import PackageDescription
+
+          let package = Package(
+              name: "curl",
+              platforms: [
+                  .iOS(.v17),
+                  .macOS(.v14),
+              ],
+              products: [
+                  .library(name: "curl", targets: ["curl"]),
+              ],
+              targets: [
+                  .binaryTarget(
+                      name: "curl",
+                      path: "curl.xcframework"
+                  ),
+              ]
+          )
+          SWIFT
+            echo "→ 已生成 Package.swift"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add curl.xcframework Package.swift
+          if ! git diff --cached --quiet; then
+            git commit -m "build: update curl.xcframework (${CURL_VERSION_TAG})"
+            git push
+            echo "✓ 已推送 curl.xcframework 到 foxterm/curl"
+          else
+            echo "→ curl 无变更，跳过"
           fi
 
       # ================================================================

@@ -16,9 +16,11 @@ jobs:
       openssl_updated: ${{ steps.check.outputs.openssl_updated }}
       libssh_updated: ${{ steps.check.outputs.libssh_updated }}
       vnc_updated: ${{ steps.check.outputs.vnc_updated }}
+      curl_updated: ${{ steps.check.outputs.curl_updated }}
       llama_updated: ${{ steps.check.outputs.llama_updated }}
       openssl_version: ${{ steps.check.outputs.openssl_version }}
       libssh_version: ${{ steps.check.outputs.libssh_version }}
+      curl_version: ${{ steps.check.outputs.curl_version }}
       llama_version: ${{ steps.check.outputs.llama_version }}
     steps:
       - uses: actions/checkout@v5
@@ -31,9 +33,11 @@ jobs:
           OPENSSL_UPDATED="false"
           LIBSSH_UPDATED="false"
           VNC_UPDATED="false"
+          CURL_UPDATED="false"
           LLAMA_UPDATED="false"
           OPENSSL_NEW_VERSION=""
           LIBSSH_NEW_VERSION=""
+          CURL_NEW_VERSION=""
           LLAMA_NEW_VERSION=""
 
           # ========== 1. OpenSSL (GitHub Releases) ==========
@@ -113,7 +117,25 @@ jobs:
             echo "无新提交"
           fi
 
-          # ========== 4. llama.cpp (GitHub Latest Release) ==========
+          # ========== 4. curl (curl.se/info) ==========
+          echo ""
+          echo "==> 检查 curl 最新版本..."
+          CURRENT_CURL=$(grep -E '^CURL_VERSION=' Curl/build_xcframework.sh | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          echo "当前 curl 版本: ${CURRENT_CURL}"
+
+          LATEST_CURL=$(curl -fsSL https://curl.se/info | sed -n 's/^Version: //p' | head -1)
+
+          if [ -n "${LATEST_CURL}" ] && [ "${CURRENT_CURL}" != "${LATEST_CURL}" ]; then
+            echo "发现新版本: ${LATEST_CURL}"
+            sed -i.bak "s/CURL_VERSION=\"${CURRENT_CURL}\"/CURL_VERSION=\"${LATEST_CURL}\"/" Curl/build_xcframework.sh
+            rm -f Curl/build_xcframework.sh.bak
+            CURL_UPDATED="true"
+            CURL_NEW_VERSION="${LATEST_CURL}"
+          else
+            echo "已是最新版本"
+          fi
+
+          # ========== 5. llama.cpp (GitHub Latest Release) ==========
           echo ""
           echo "==> 检查 llama.cpp 最新版本..."
           CURRENT_LLAMA=""
@@ -145,19 +167,22 @@ jobs:
           echo "  OpenSSL: ${OPENSSL_UPDATED} ${OPENSSL_NEW_VERSION}"
           echo "  libssh:  ${LIBSSH_UPDATED} ${LIBSSH_NEW_VERSION}"
           echo "  VNC:     ${VNC_UPDATED}"
+          echo "  curl:    ${CURL_UPDATED} ${CURL_NEW_VERSION}"
           echo "  Llama:   ${LLAMA_UPDATED} ${LLAMA_NEW_VERSION}"
           echo "=========================================="
 
           echo "openssl_updated=${OPENSSL_UPDATED}" >> "$GITHUB_OUTPUT"
           echo "libssh_updated=${LIBSSH_UPDATED}" >> "$GITHUB_OUTPUT"
           echo "vnc_updated=${VNC_UPDATED}" >> "$GITHUB_OUTPUT"
+          echo "curl_updated=${CURL_UPDATED}" >> "$GITHUB_OUTPUT"
           echo "llama_updated=${LLAMA_UPDATED}" >> "$GITHUB_OUTPUT"
           echo "openssl_version=${OPENSSL_NEW_VERSION}" >> "$GITHUB_OUTPUT"
           echo "libssh_version=${LIBSSH_NEW_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "curl_version=${CURL_NEW_VERSION}" >> "$GITHUB_OUTPUT"
           echo "llama_version=${LLAMA_NEW_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Commit version updates
-        if: steps.check.outputs.openssl_updated == 'true' || steps.check.outputs.libssh_updated == 'true' || steps.check.outputs.vnc_updated == 'true' || steps.check.outputs.llama_updated == 'true'
+        if: steps.check.outputs.openssl_updated == 'true' || steps.check.outputs.libssh_updated == 'true' || steps.check.outputs.vnc_updated == 'true' || steps.check.outputs.curl_updated == 'true' || steps.check.outputs.llama_updated == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -172,6 +197,9 @@ jobs:
           if [ "${{ steps.check.outputs.vnc_updated }}" == "true" ]; then
             ADD_FILES="${ADD_FILES} vnc_master_hash.txt"
           fi
+          if [ "${{ steps.check.outputs.curl_updated }}" == "true" ]; then
+            ADD_FILES="${ADD_FILES} Curl/build_xcframework.sh"
+          fi
           if [ "${{ steps.check.outputs.llama_updated }}" == "true" ]; then
             ADD_FILES="${ADD_FILES} llama_version.txt"
           fi
@@ -182,6 +210,7 @@ jobs:
           [ "${{ steps.check.outputs.openssl_updated }}" == "true" ] && MSG="${MSG}OpenSSL=${{ steps.check.outputs.openssl_version }} "
           [ "${{ steps.check.outputs.libssh_updated }}" == "true" ] && MSG="${MSG}libssh=${{ steps.check.outputs.libssh_version }} "
           [ "${{ steps.check.outputs.vnc_updated }}" == "true" ] && MSG="${MSG}libvncserver=master "
+          [ "${{ steps.check.outputs.curl_updated }}" == "true" ] && MSG="${MSG}curl=${{ steps.check.outputs.curl_version }} "
           [ "${{ steps.check.outputs.llama_updated }}" == "true" ] && MSG="${MSG}llama=${{ steps.check.outputs.llama_version }} "
           MSG="${MSG})"
 
@@ -189,7 +218,7 @@ jobs:
           git push
 
       - name: Trigger build workflow
-        if: steps.check.outputs.openssl_updated == 'true' || steps.check.outputs.libssh_updated == 'true' || steps.check.outputs.vnc_updated == 'true' || steps.check.outputs.llama_updated == 'true'
+        if: steps.check.outputs.openssl_updated == 'true' || steps.check.outputs.libssh_updated == 'true' || steps.check.outputs.vnc_updated == 'true' || steps.check.outputs.curl_updated == 'true' || steps.check.outputs.llama_updated == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -200,6 +229,9 @@ jobs:
           fi
           if [ "${{ steps.check.outputs.vnc_updated }}" == "true" ]; then
             [ "${BUILD_LIBS}" != "none" ] && BUILD_LIBS="${BUILD_LIBS},vnc" || BUILD_LIBS="vnc"
+          fi
+          if [ "${{ steps.check.outputs.curl_updated }}" == "true" ]; then
+            [ "${BUILD_LIBS}" != "none" ] && BUILD_LIBS="${BUILD_LIBS},curl" || BUILD_LIBS="curl"
           fi
           if [ "${{ steps.check.outputs.llama_updated }}" == "true" ]; then
             [ "${BUILD_LIBS}" != "none" ] && BUILD_LIBS="${BUILD_LIBS},llama" || BUILD_LIBS="llama"

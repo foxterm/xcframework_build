@@ -169,6 +169,48 @@ module libgit2 {
     export *
 }
 EOF
+
+    # 模块目录内头文件自包含：把 "git2/..." 引用改为相对当前文件的路径，
+    # 避免为了 #include <git2/...> 在 Headers 根目录再复制一份头文件。
+    python3 - "${target_headers_dir}/libgit2" <<'PY'
+import os
+import re
+import sys
+
+module_dir = sys.argv[1]
+git2_include = re.compile(
+    r'^([ \t]*#[ \t]*include[ \t]*)[<"]git2/([^">]+)[">]', re.MULTILINE
+)
+git2_header_include = re.compile(
+    r'^([ \t]*#[ \t]*include[ \t]*)[<"]git2\.h[">]', re.MULTILINE
+)
+
+for dirpath, _, filenames in os.walk(module_dir):
+    for filename in filenames:
+        if not filename.endswith(".h"):
+            continue
+        path = os.path.join(dirpath, filename)
+        with open(path, "r", encoding="utf-8") as handle:
+            text = handle.read()
+
+        def replace_include(match, target):
+            relative = os.path.relpath(target, os.path.dirname(path))
+            return f'{match.group(1)}"{relative}"'
+
+        text = git2_include.sub(
+            lambda match: replace_include(
+                match, os.path.join(module_dir, "git2", match.group(2))
+            ),
+            text,
+        )
+        text = git2_header_include.sub(
+            lambda match: replace_include(match, os.path.join(module_dir, "git2.h")),
+            text,
+        )
+
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+PY
 }
 
 prepare_headers "macos" "macos-arm64"

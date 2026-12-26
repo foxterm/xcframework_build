@@ -316,6 +316,9 @@ xcframework_build/
 | `CURL_VERSION` | curl 版本号 | `8.24.0` |
 | `LIBSSH2_VERSION` | libssh2 版本号 | `1.11.1` |
 | `LIBGIT2_VERSION` | libgit2 版本号 | `2.0.0` |
+| `IOS_DEPLOYMENT_TARGET` | Hermes iOS 部署目标 | `17.0` |
+| `MACOS_DEPLOYMENT_TARGET` | Hermes macOS 部署目标 | `14.0` |
+| `BUILD_JOBS` | Hermes 并行编译任务数 | `sysctl hw.logicalcpu_max` |
 | `OPENSSL_BUILD_DIR` | OpenSSL 产物路径 (CI 用) | 脚本相对路径 |
 | `LIBSSH2_BUILD_DIR` | libssh2 产物路径 (CI 用) | 脚本相对路径 |
 

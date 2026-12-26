@@ -317,6 +317,9 @@ Build scripts support overriding default configuration via environment variables
 | `CURL_VERSION` | curl version number | `8.24.0` |
 | `LIBSSH2_VERSION` | libssh2 version number | `1.11.1` |
 | `LIBGIT2_VERSION` | libgit2 version number | `2.0.0` |
+| `IOS_DEPLOYMENT_TARGET` | Hermes iOS deployment target | `17.0` |
+| `MACOS_DEPLOYMENT_TARGET` | Hermes macOS deployment target | `14.0` |
+| `BUILD_JOBS` | Hermes parallel build jobs | `sysctl hw.logicalcpu_max` |
 | `OPENSSL_BUILD_DIR` | OpenSSL artifacts path (for CI) | Script relative path |
 | `LIBSSH2_BUILD_DIR` | libssh2 artifacts path (for CI) | Script relative path |
 

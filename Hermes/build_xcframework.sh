@@ -5,8 +5,8 @@ set -e
 # ================= 配置区 =================
 HERMES_REPO_URL="https://github.com/meta/hermes"
 HERMES_DEFAULT_BRANCH="static_h"
-MACOS_TARGET="14.0"
-IOS_TARGET="17.0"
+MACOS_TARGET="${MACOS_DEPLOYMENT_TARGET:-14.0}"
+IOS_TARGET="${IOS_DEPLOYMENT_TARGET:-17.0}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK_DIR="${SCRIPT_DIR}/xcframework_build"
@@ -14,6 +14,26 @@ SOURCE_DIR="${WORK_DIR}/sources"
 BUILD_DIR="${WORK_DIR}/build"
 OUTPUT_DIR="${SCRIPT_DIR}/xcframework"
 HERMES_COMMIT_FILE="${SCRIPT_DIR}/../hermes_commit_hash.txt"
+BUILD_JOBS="${BUILD_JOBS:-$(sysctl -n hw.logicalcpu_max)}"
+
+# 对齐 FoxTerm/UChat build-hermes-apple.sh 的 Release 编译参数
+COMMON_FLAGS=(
+    -DCMAKE_BUILD_TYPE=Release
+    -DHERMES_ENABLE_DEBUGGER=OFF
+    -DHERMES_MEMORY_INSTRUMENTATION=OFF
+    -DHERMES_ENABLE_INTL=OFF
+    -DHERMES_ENABLE_LIBFUZZER=OFF
+    -DHERMES_ENABLE_FUZZILLI=OFF
+    -DHERMES_ENABLE_TEST_SUITE=OFF
+    -DHERMES_BUILD_APPLE_DSYM=OFF
+)
+
+# 本机若只选中 CommandLineTools，则回退到 /Applications/Xcode.app
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+    if ! xcode-select -p 2>/dev/null | grep -q "Xcode"; then
+        export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+    fi
+fi
 
 mkdir -p "${SOURCE_DIR}" "${BUILD_DIR}" "${OUTPUT_DIR}"
 
@@ -58,15 +78,21 @@ echo "Hermes release version: ${HERMES_RELEASE_VERSION}"
 
 # ================= 2. 构建宿主 hermesc =================
 HOST_BUILD_DIR="${BUILD_DIR}/host_hermesc_${HERMES_REF}"
+HOST_FLAGS_STAMP="$(printf '%s\n' "${COMMON_FLAGS[@]}" "-DHERMES_ENABLE_TOOLS=ON" \
+    "-DJSI_DIR=${SOURCE_TREE}/API/jsi" | shasum -a 256 | awk '{print $1}')"
 
-if [ ! -x "${HOST_BUILD_DIR}/bin/hermesc" ] || [ ! -f "${HOST_BUILD_DIR}/ImportHostCompilers.cmake" ]; then
+if [ ! -x "${HOST_BUILD_DIR}/bin/hermesc" ] \
+    || [ ! -f "${HOST_BUILD_DIR}/ImportHostCompilers.cmake" ] \
+    || [ "$(cat "${HOST_BUILD_DIR}/.host-flags" 2>/dev/null)" != "${HOST_FLAGS_STAMP}" ]; then
     echo "==> [2/4] 构建宿主 hermesc..."
     rm -rf "${HOST_BUILD_DIR}"
     mkdir -p "${HOST_BUILD_DIR}"
     cmake -S "${SOURCE_TREE}" -B "${HOST_BUILD_DIR}" -G Ninja \
-        -DCMAKE_BUILD_TYPE=MinSizeRel \
+        "${COMMON_FLAGS[@]}" \
+        -DHERMES_ENABLE_TOOLS=ON \
         -DJSI_DIR="${SOURCE_TREE}/API/jsi"
-    cmake --build "${HOST_BUILD_DIR}" --target hermesc -j"$(sysctl -n hw.logicalcpu_max)"
+    cmake --build "${HOST_BUILD_DIR}" --target hermesc -j"${BUILD_JOBS}"
+    printf '%s\n' "${HOST_FLAGS_STAMP}" > "${HOST_BUILD_DIR}/.host-flags"
 else
     echo "==> [2/4] 复用已构建的宿主 hermesc"
 fi
@@ -86,25 +112,27 @@ compile_hermes_single_arch() {
 
     echo "---> 编译 Hermes [Release] [${target_id}]..."
 
+    # 参考脚本动态 framework 流程使用 HERMES_BUILD_APPLE_FRAMEWORK=ON + install/strip；
+    # 本仓库发布静态 libhermes.a，因此这里显式关闭 framework，其余 Release 参数保持一致。
+    # static_h 的 Node-API 测试会引用 hermes 工具目标，NAPI 开启时 tools 也需开启；
+    # 实际只构建 hermesvm_a/jsi/boost_context/hermesNapi 这些库目标。
     cmake -S "${SOURCE_TREE}" -B "${bdir}" -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release \
+        "${COMMON_FLAGS[@]}" \
         -DHERMES_APPLE_TARGET_PLATFORM:STRING="${platform}" \
         -DCMAKE_OSX_ARCHITECTURES:STRING="${arch}" \
         -DCMAKE_OSX_DEPLOYMENT_TARGET:STRING="${deployment_target}" \
-        -DHERMES_ENABLE_DEBUGGER=OFF \
-        -DHERMES_MEMORY_INSTRUMENTATION=OFF \
-        -DHERMES_ENABLE_INTL=OFF \
-        -DHERMES_ENABLE_LIBFUZZER=OFF \
-        -DHERMES_ENABLE_FUZZILLI=OFF \
-        -DHERMES_ENABLE_TEST_SUITE=OFF \
-        -DHERMES_BUILD_APPLE_DSYM=OFF \
+        -DHERMES_ENABLE_BITCODE=OFF \
+        -DHERMES_ENABLE_TOOLS=ON \
+        -DHERMES_ENABLE_NAPI=ON \
+        -DHERMES_BUILD_APPLE_FRAMEWORK:BOOLEAN=false \
+        -DHERMES_BUILD_SHARED_JSI:BOOLEAN=false \
         -DIMPORT_HOST_COMPILERS:PATH="${HOST_BUILD_DIR}/ImportHostCompilers.cmake" \
         -DJSI_DIR="${SOURCE_TREE}/API/jsi" \
         -DHERMES_RELEASE_VERSION:STRING="${HERMES_RELEASE_VERSION}"
 
     cmake --build "${bdir}" \
         --target hermesvm_a jsi boost_context hermesNapi \
-        -j"$(sysctl -n hw.logicalcpu_max)"
+        -j"${BUILD_JOBS}"
 
     local boost_context_lib
     boost_context_lib="$(find "${bdir}/external/boost" \

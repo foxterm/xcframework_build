@@ -49,7 +49,11 @@ jobs:
           key: openssl-sources-${{ env.OPENSSL_VERSION_TAG }}
 
       - name: Build OpenSSL
-        if: (inputs.build_libs == 'all' || contains(inputs.build_libs, 'openssl')) && steps.openssl-cache.outputs.cache-hit != 'true'
+        # Build whenever OpenSSL itself is requested, OR when a library that links
+        # against it is requested but the OpenSSL cache is cold. Scheduled builds
+        # only pass e.g. "vnc", so without this a cold/expired cache leaves VNC,
+        # SSH and curl builds without OpenSSL artifacts.
+        if: (inputs.build_libs == 'all' || contains(inputs.build_libs, 'openssl') || contains(inputs.build_libs, 'cssh') || contains(inputs.build_libs, 'vnc') || contains(inputs.build_libs, 'curl')) && steps.openssl-cache.outputs.cache-hit != 'true'
         run: |
           rm -rf OpenSSL/openssl_xcframework_build/build OpenSSL/openssl_xcframework_build/xcframework OpenSSL/xcframework
           mkdir -p OpenSSL/openssl_xcframework_build
@@ -59,10 +63,17 @@ jobs:
         if: always()
         run: |
           echo "=== OpenSSL xcframework ==="
-          ls -lh OpenSSL/xcframework/OpenSSL.xcframework/ 2>/dev/null || echo "Not found"
+          if [ -d OpenSSL/xcframework/OpenSSL.xcframework ]; then
+            ls -lh OpenSSL/xcframework/OpenSSL.xcframework/
+          else
+            echo "Not found"
+          fi
+          # Informational only: never let an unmatched glob fail the job.
+          shopt -s nullglob
           for d in OpenSSL/openssl_xcframework_build/build/install_*/; do
-            [ -d "$d" ] && echo "$d: $(du -sh "$d" | cut -f1)"
+            echo "$d: $(du -sh "$d" | cut -f1)"
           done
+          exit 0
 
       # ================================================================
       # CSSH (libssh)

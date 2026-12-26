@@ -142,10 +142,10 @@ gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_lib
 # OpenSSL + CSSH
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=openssl+cssh
 
-# 仅 VNC (需要 OpenSSL 缓存)
+# 仅 VNC (OpenSSL 缓存缺失时会自动构建)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=vnc
 
-# 仅 Curl (需要 OpenSSL 缓存)
+# 仅 Curl (OpenSSL 缓存缺失时会自动构建)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=curl
 
 # OpenSSL + Curl

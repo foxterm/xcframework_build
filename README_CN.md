@@ -433,10 +433,11 @@ VNC 构建包含以下静态链接的依赖：
 （commit 记录在 `hermes_commit_hash.txt`）：
 
 - 先构建宿主机 `hermesc`，用于生成字节码
-- 四个架构静态编译，开启 Intl 与 Node-API
+- 四个架构以 Release 静态编译，开启 Node-API
+- 使用 FoxTerm/UChat 的 Release 编译参数：关闭 debugger、内存采样、Intl、测试套件、fuzzer 和 dSYM
 - 合并 `libhermesvm_a.a` + `libjsi.a` + `libboost_context.a` + `libhermesNapi.a` 为 `libhermes.a`
 - 输出 `hermes.xcframework` (静态库切片 + Hermes/JSI/Node-API 头文件 + `module.modulemap`)；模块名为 `hermes`
-- 使用方需链接 `hermes`、C++ 运行库 (`-lc++`)、`-framework Foundation` 和 `-framework CoreFoundation`
+- 使用方需链接 `hermes`、C++ 运行库 (`-lc++`) 和 `-framework CoreFoundation`（Intl 已关闭，不再需要 Foundation）
 - CI 会自动创建 `foxterm/hermes` 并生成 `Package.swift`
 
 ### llama.cpp 构建方式

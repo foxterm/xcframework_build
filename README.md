@@ -437,10 +437,11 @@ VNC build includes the following statically linked dependencies:
 (tracked in `hermes_commit_hash.txt`):
 
 - Builds a host `hermesc` for bytecode generation
-- Builds static Hermes for four architectures with Intl and Node-API enabled
+- Builds static Hermes for four architectures in Release mode with Node-API enabled
+- Uses the FoxTerm/UChat release flags: debugger, memory instrumentation, Intl, test suite, fuzzers and dSYM disabled
 - Merges `libhermesvm_a.a` + `libjsi.a` + `libboost_context.a` + `libhermesNapi.a` into `libhermes.a`
 - Outputs `hermes.xcframework` (library slices + Hermes/JSI/Node-API headers + `module.modulemap`); module name is `hermes`
-- Consumers link `hermes`, the C++ runtime (`-lc++`), `-framework Foundation` and `-framework CoreFoundation`
+- Consumers link `hermes`, the C++ runtime (`-lc++`) and `-framework CoreFoundation` (Intl is disabled, so Foundation is not required)
 - CI auto-creates `foxterm/hermes` and generates its `Package.swift`
 
 ### llama.cpp Build Approach

@@ -264,7 +264,11 @@ OPENSSL_VERSION="openssl-4.0.0" bash OpenSSL/build_xcframework.sh
 |--------|-------------|
 | `GH_PAT` | GitHub Personal Access Token for cross-repository xcframework push |
 
-PAT requires `repo` permission, used to push build artifacts to:
+PAT requires `repo` scope (classic), or for fine-grained tokens `Contents: Read and write`
+on all of the repositories below. The token is also validated at the start of each run, so
+an expired or revoked token fails fast with a clear error instead of after the build.
+Tokens expire: if a push fails with `Invalid username or token`, regenerate the token and
+update the `GH_PAT` secret. Used to push build artifacts to:
 - `foxterm/OpenSSL`
 - `foxterm/SSH`
 - `foxterm/VNC`

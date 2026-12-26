@@ -263,7 +263,10 @@ OPENSSL_VERSION="openssl-4.0.0" bash OpenSSL/build_xcframework.sh
 |--------|------|
 | `GH_PAT` | GitHub Personal Access Token，用于跨仓库推送 xcframework |
 
-PAT 需要 `repo` 权限，用于推送构建产物到：
+PAT 需要 classic token 的 `repo` 权限，或 fine-grained token 对以下仓库的
+`Contents: Read and write` 权限。每次运行开始时也会校验 token，过期或失效会提前报错，
+而不是等构建完成才失败。注意 token 会过期：如果推送时报 `Invalid username or token`，
+请重新生成 token 并更新 `GH_PAT` secret。用于推送构建产物到：
 - `foxterm/OpenSSL`
 - `foxterm/SSH`
 - `foxterm/VNC`

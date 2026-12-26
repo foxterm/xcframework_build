@@ -20,6 +20,31 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Validate GH_PAT
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          if [ -z "${GH_PAT}" ]; then
+            echo "::error::secrets.GH_PAT is not configured; cannot push to foxterm/{OpenSSL,SSH,VNC,Llama,curl}."
+            exit 1
+          fi
+          for repo in OpenSSL SSH VNC Llama curl; do
+            code=$(curl -sS -o /tmp/gh_pat_repo.json -w '%{http_code}' \
+              -H "Authorization: Bearer ${GH_PAT}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/foxterm/${repo}")
+            if [ "${code}" != "200" ]; then
+              echo "::error::GH_PAT is invalid/expired or has no access to foxterm/${repo} (HTTP ${code}). Update the secret with a PAT that has write access to all target repos."
+              exit 1
+            fi
+            can_push=$(python3 -c "import json; print(str(json.load(open('/tmp/gh_pat_repo.json')).get('permissions', {}).get('push', False)).lower())")
+            if [ "${can_push}" != "true" ]; then
+              echo "::error::GH_PAT cannot push to foxterm/${repo} (needs Contents: Read and write, or classic 'repo' scope)."
+              exit 1
+            fi
+          done
+          echo "GH_PAT OK: valid and has push access to all target repos"
+
       - name: Install build dependencies
         run: brew install cmake ninja libtool autoconf automake nasm
 

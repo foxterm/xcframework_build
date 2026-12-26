@@ -190,9 +190,10 @@ prepare_headers() {
     cp "${SOURCE_TREE}/include/hermes/napi/"*.h "${target_headers_dir}/hermes/napi/"
     cp "${SOURCE_TREE}/API/jsi/jsi/"*.h "${target_headers_dir}/jsi/"
 
-    cat << 'EOF' > "${target_headers_dir}/module.modulemap"
+    # module.modulemap 放在模块头文件目录内（与 CSSH 一致），供 Swift / Clang 模块查找
+    cat << 'EOF' > "${target_headers_dir}/hermes/module.modulemap"
 module hermes {
-    umbrella header "hermes/hermes.h"
+    umbrella header "hermes.h"
     export *
     requires cplusplus
 }

@@ -136,25 +136,30 @@ prepare_headers() {
     local include_dir="${BUILD_DIR}/install_${sample_target_id}/include"
 
     rm -rf "${target_headers_dir}"
-    mkdir -p "${target_headers_dir}"
+    mkdir -p "${target_headers_dir}/libssh2"
 
-    # 头文件放在 Headers 根目录，保证 #include <libssh2.h> 可用
+    # 模块头文件放在 Headers/libssh2，module.modulemap 与头文件同目录（与 CSSH / curl 一致）
     cp "${include_dir}/libssh2.h" "${include_dir}/libssh2_publickey.h" \
-       "${include_dir}/libssh2_sftp.h" "${target_headers_dir}/"
+       "${include_dir}/libssh2_sftp.h" "${target_headers_dir}/libssh2/"
 
     # 生成 umbrella header，供 Swift `import libssh2` 使用
-    cat << 'EOF' > "${target_headers_dir}/ssh2.h"
+    cat << 'EOF' > "${target_headers_dir}/libssh2/ssh2.h"
 #include "libssh2.h"
 #include "libssh2_publickey.h"
 #include "libssh2_sftp.h"
 EOF
 
-    cat << 'EOF' > "${target_headers_dir}/module.modulemap"
+    cat << 'EOF' > "${target_headers_dir}/libssh2/module.modulemap"
 module libssh2 {
     umbrella header "ssh2.h"
     export *
 }
 EOF
+
+    # 根目录保留转发头，兼容现有 #include <libssh2.h> 写法
+    for header in libssh2.h libssh2_publickey.h libssh2_sftp.h ssh2.h; do
+        printf '#include <libssh2/%s>\n' "${header}" > "${target_headers_dir}/${header}"
+    done
 }
 
 prepare_headers "macos" "macos-arm64"

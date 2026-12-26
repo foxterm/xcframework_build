@@ -156,19 +156,23 @@ prepare_headers() {
     local include_dir="${BUILD_DIR}/install_${sample_target_id}/include"
 
     rm -rf "${target_headers_dir}"
-    mkdir -p "${target_headers_dir}"
+    mkdir -p "${target_headers_dir}/libgit2"
 
-    # 头文件放在 Headers 根目录，保证 #include <git2.h> 与子头文件里的 "git2/..." 引用可用
-    cp "${include_dir}/git2.h" "${target_headers_dir}/"
-    cp -R "${include_dir}/git2" "${target_headers_dir}/"
+    # 模块头文件放在 Headers/libgit2，module.modulemap 与头文件同目录（与 CSSH / curl 一致）
+    cp "${include_dir}/git2.h" "${target_headers_dir}/libgit2/"
+    cp -R "${include_dir}/git2" "${target_headers_dir}/libgit2/"
 
     # 使用 umbrella 目录，把 git2/sys 下的公开头文件也纳入模块
-    cat << 'EOF' > "${target_headers_dir}/module.modulemap"
+    cat << 'EOF' > "${target_headers_dir}/libgit2/module.modulemap"
 module libgit2 {
     umbrella "."
     export *
 }
 EOF
+
+    # 根目录保留原始头文件，兼容现有 #include <git2.h> 和 <git2/...> 写法
+    cp "${include_dir}/git2.h" "${target_headers_dir}/"
+    cp -R "${include_dir}/git2" "${target_headers_dir}/"
 }
 
 prepare_headers "macos" "macos-arm64"

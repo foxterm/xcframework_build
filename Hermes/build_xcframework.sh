@@ -87,19 +87,17 @@ compile_hermes_single_arch() {
     echo "---> 编译 Hermes [Release] [${target_id}]..."
 
     cmake -S "${SOURCE_TREE}" -B "${bdir}" -G Ninja \
-        -DCMAKE_BUILD_TYPE=MinSizeRel \
+        -DCMAKE_BUILD_TYPE=Release \
         -DHERMES_APPLE_TARGET_PLATFORM:STRING="${platform}" \
         -DCMAKE_OSX_ARCHITECTURES:STRING="${arch}" \
         -DCMAKE_OSX_DEPLOYMENT_TARGET:STRING="${deployment_target}" \
-        -DHERMES_ENABLE_DEBUGGER:BOOLEAN=false \
-        -DHERMES_ENABLE_INTL:BOOLEAN=true \
-        -DHERMES_ENABLE_NAPI:BOOLEAN=true \
-        -DHERMES_ENABLE_LIBFUZZER:BOOLEAN=false \
-        -DHERMES_ENABLE_FUZZILLI:BOOLEAN=false \
-        -DHERMES_ENABLE_TEST_SUITE:BOOLEAN=false \
-        -DHERMES_ENABLE_BITCODE:BOOLEAN=false \
-        -DHERMES_BUILD_APPLE_FRAMEWORK:BOOLEAN=false \
-        -DHERMES_BUILD_SHARED_JSI:BOOLEAN=false \
+        -DHERMES_ENABLE_DEBUGGER=OFF \
+        -DHERMES_MEMORY_INSTRUMENTATION=OFF \
+        -DHERMES_ENABLE_INTL=OFF \
+        -DHERMES_ENABLE_LIBFUZZER=OFF \
+        -DHERMES_ENABLE_FUZZILLI=OFF \
+        -DHERMES_ENABLE_TEST_SUITE=OFF \
+        -DHERMES_BUILD_APPLE_DSYM=OFF \
         -DIMPORT_HOST_COMPILERS:PATH="${HOST_BUILD_DIR}/ImportHostCompilers.cmake" \
         -DJSI_DIR="${SOURCE_TREE}/API/jsi" \
         -DHERMES_RELEASE_VERSION:STRING="${HERMES_RELEASE_VERSION}"

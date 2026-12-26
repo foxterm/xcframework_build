@@ -169,10 +169,6 @@ module libgit2 {
     export *
 }
 EOF
-
-    # 根目录保留原始头文件，兼容现有 #include <git2.h> 和 <git2/...> 写法
-    cp "${include_dir}/git2.h" "${target_headers_dir}/"
-    cp -R "${include_dir}/git2" "${target_headers_dir}/"
 }
 
 prepare_headers "macos" "macos-arm64"

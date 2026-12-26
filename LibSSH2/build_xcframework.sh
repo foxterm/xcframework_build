@@ -155,11 +155,6 @@ module libssh2 {
     export *
 }
 EOF
-
-    # 根目录保留转发头，兼容现有 #include <libssh2.h> 写法
-    for header in libssh2.h libssh2_publickey.h libssh2_sftp.h ssh2.h; do
-        printf '#include <libssh2/%s>\n' "${header}" > "${target_headers_dir}/${header}"
-    done
 }
 
 prepare_headers "macos" "macos-arm64"

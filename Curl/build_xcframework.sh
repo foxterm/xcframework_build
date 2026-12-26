@@ -7,7 +7,7 @@ CURL_VERSION="8.24.0"
 MACOS_TARGET="14.0"
 IOS_TARGET="17.0"
 
-# 可选依赖版本（全部静态编译并合并进 libcurl.a，使用方无需单独链接）
+# 可选依赖版本（静态编译并合并进 libcurl.a；libssh2 单独发布为 xcframework）
 BROTLI_VERSION="1.2.1"
 ZSTD_VERSION="1.6.0"
 NGHTTP2_VERSION="1.72.0"
@@ -15,7 +15,6 @@ NGHTTP3_VERSION="1.20.0"
 NGTCP2_VERSION="1.27.0"
 LIBIDN2_VERSION="2.3.8"
 LIBPSL_VERSION="0.23.3"
-LIBSSH2_VERSION="1.11.1"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK_DIR="${SCRIPT_DIR}/xcframework_build"
@@ -27,6 +26,7 @@ OUTPUT_DIR="${SCRIPT_DIR}/xcframework"
 # OpenSSL 预编译产物路径 (CI 通过环境变量覆盖，本地运行使用默认相对路径)
 OPENSSL_BUILD_DIR="${OPENSSL_BUILD_DIR:-${SCRIPT_DIR}/../OpenSSL/openssl_xcframework_build}"
 OPENSSL_SCRIPT="${SCRIPT_DIR}/../OpenSSL/build_xcframework.sh"
+LIBSSH2_BUILD_DIR="${LIBSSH2_BUILD_DIR:-${SCRIPT_DIR}/../LibSSH2/xcframework_build}"
 
 # 检查 OpenSSL 预编译目录是否存在
 if [ ! -d "${OPENSSL_BUILD_DIR}" ]; then
@@ -34,6 +34,12 @@ if [ ! -d "${OPENSSL_BUILD_DIR}" ]; then
     exit 1
 fi
 OPENSSL_BUILD_DIR="$(cd "${OPENSSL_BUILD_DIR}" && pwd)"
+
+if [ ! -d "${LIBSSH2_BUILD_DIR}" ]; then
+    echo "Error: 未找到 libssh2 预编译路径: ${LIBSSH2_BUILD_DIR}，请先编译 libssh2！"
+    exit 1
+fi
+LIBSSH2_BUILD_DIR="$(cd "${LIBSSH2_BUILD_DIR}" && pwd)"
 
 mkdir -p "${SOURCE_DIR}" "${DEPS_DIR}" "${BUILD_DIR}" "${OUTPUT_DIR}"
 
@@ -77,7 +83,6 @@ NGHTTP3_SOURCE="${SOURCE_DIR}/nghttp3-${NGHTTP3_VERSION}"
 NGTCP2_SOURCE="${SOURCE_DIR}/ngtcp2-${NGTCP2_VERSION}"
 LIBIDN2_SOURCE="${SOURCE_DIR}/libidn2-${LIBIDN2_VERSION}"
 LIBPSL_SOURCE="${SOURCE_DIR}/libpsl-${LIBPSL_VERSION}"
-LIBSSH2_SOURCE="${SOURCE_DIR}/libssh2-${LIBSSH2_VERSION}"
 
 ensure_source "${BROTLI_SOURCE}" "${SOURCE_DIR}/brotli-${BROTLI_VERSION}.tar.gz" \
     "https://github.com/google/brotli/archive/refs/tags/v${BROTLI_VERSION}.tar.gz"
@@ -93,8 +98,6 @@ ensure_source "${LIBIDN2_SOURCE}" "${SOURCE_DIR}/libidn2-${LIBIDN2_VERSION}.tar.
     "https://ftp.gnu.org/gnu/libidn/libidn2-${LIBIDN2_VERSION}.tar.gz"
 ensure_source "${LIBPSL_SOURCE}" "${SOURCE_DIR}/libpsl-${LIBPSL_VERSION}.tar.gz" \
     "https://github.com/rockdaboot/libpsl/releases/download/${LIBPSL_VERSION}/libpsl-${LIBPSL_VERSION}.tar.gz"
-ensure_source "${LIBSSH2_SOURCE}" "${SOURCE_DIR}/libssh2-${LIBSSH2_VERSION}.tar.gz" \
-    "https://github.com/libssh2/libssh2/releases/download/libssh2-${LIBSSH2_VERSION}/libssh2-${LIBSSH2_VERSION}.tar.gz"
 
 # ================= 2. 编译可选依赖 =================
 compile_deps_single_arch() {
@@ -165,16 +168,6 @@ compile_deps_single_arch() {
     cmake -B "${bdir}/nghttp2" -S "${NGHTTP2_SOURCE}" "${cmake_common[@]}" \
         -DENABLE_LIB_ONLY=ON -DBUILD_STATIC_LIBS=ON
     cmake --build "${bdir}/nghttp2" --target install
-
-    # libssh2 (SCP/SFTP)
-    cmake -B "${bdir}/libssh2" -S "${LIBSSH2_SOURCE}" "${cmake_common[@]}" \
-        -DBUILD_STATIC_LIBS=ON -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF \
-        -DCRYPTO_BACKEND=OpenSSL \
-        -DOPENSSL_INCLUDE_DIR="${openssl_arch_dir}/include" \
-        -DOPENSSL_CRYPTO_LIBRARY="${openssl_arch_dir}/lib/libcrypto.a" \
-        -DOPENSSL_SSL_LIBRARY="${openssl_arch_dir}/lib/libssl.a" \
-        -DENABLE_ZLIB_COMPRESSION=ON
-    cmake --build "${bdir}/libssh2" --target install
 
     local autotools_env=(
         CC="${cc_path}"
@@ -248,6 +241,12 @@ compile_libcurl_single_arch() {
         exit 1
     fi
 
+    local libssh2_arch_dir="${LIBSSH2_BUILD_DIR}/build/install_${target_id}"
+    if [ ! -f "${libssh2_arch_dir}/lib/libssh2.a" ]; then
+        echo "Error: 找不到 libssh2 针对架构 [${target_id}] 的产物: ${libssh2_arch_dir}/lib/libssh2.a"
+        exit 1
+    fi
+
     local bdir="${BUILD_DIR}/curl_${target_id}"
     local install_dir="${BUILD_DIR}/install_${target_id}"
     local sdk_path cc_path
@@ -282,9 +281,9 @@ compile_libcurl_single_arch() {
     # 否则在新版 Xcode（无 /usr/include）下会误判 socket 等系统函数不可用
     CC="${cc_path}" \
     CFLAGS="${min_flag} -isysroot ${sdk_path} -arch ${arch} -Os -pipe -DNDEBUG" \
-    CPPFLAGS="${gss_cppflags} -I${openssl_arch_dir}/include -I${deps}/include -isysroot ${sdk_path} -arch ${arch}" \
-    LDFLAGS="-arch ${arch} -isysroot ${sdk_path} -L${openssl_arch_dir}/lib -L${deps}/lib -liconv" \
-    PKG_CONFIG_PATH="${deps}/lib/pkgconfig:${openssl_arch_dir}/lib/pkgconfig" \
+    CPPFLAGS="${gss_cppflags} -I${openssl_arch_dir}/include -I${libssh2_arch_dir}/include -I${deps}/include -isysroot ${sdk_path} -arch ${arch}" \
+    LDFLAGS="-arch ${arch} -isysroot ${sdk_path} -L${openssl_arch_dir}/lib -L${libssh2_arch_dir}/lib -L${deps}/lib -liconv" \
+    PKG_CONFIG_PATH="${libssh2_arch_dir}/lib/pkgconfig:${deps}/lib/pkgconfig:${openssl_arch_dir}/lib/pkgconfig" \
     "${CURL_SOURCE_TREE}/configure" \
         --host="${host_triplet}" \
         --prefix="${install_dir}" \
@@ -298,7 +297,7 @@ compile_libcurl_single_arch() {
         --with-nghttp2="${deps}" \
         --with-nghttp3="${deps}" \
         --with-ngtcp2="${deps}" \
-        --with-libssh2="${deps}" \
+        --with-libssh2="${libssh2_arch_dir}" \
         --enable-ech \
         --enable-httpsrr \
         --enable-websockets \
@@ -315,7 +314,7 @@ compile_libcurl_single_arch() {
 
     popd > /dev/null
 
-    # 把所有可选依赖合并进 libcurl.a，使用方仍只需链接 curl + OpenSSL + z
+    # 把所有可选依赖合并进 libcurl.a；libssh2 单独发布，不内嵌
     local target_out="${BUILD_DIR}/packaged_${target_id}"
     mkdir -p "${target_out}"
     libtool -static -o "${target_out}/libcurl.a" \
@@ -328,8 +327,7 @@ compile_libcurl_single_arch() {
         "${deps}/lib/libngtcp2.a" \
         "${deps}/lib/libngtcp2_crypto_ossl.a" \
         "${deps}/lib/libidn2.a" \
-        "${deps}/lib/libpsl.a" \
-        "${deps}/lib/libssh2.a"
+        "${deps}/lib/libpsl.a"
 }
 
 echo "==> [2/4] 构建各架构依赖库..."

@@ -18,10 +18,14 @@ jobs:
       vnc_updated: ${{ steps.check.outputs.vnc_updated }}
       curl_updated: ${{ steps.check.outputs.curl_updated }}
       llama_updated: ${{ steps.check.outputs.llama_updated }}
+      libssh2_updated: ${{ steps.check.outputs.libssh2_updated }}
+      libgit2_updated: ${{ steps.check.outputs.libgit2_updated }}
       openssl_version: ${{ steps.check.outputs.openssl_version }}
       libssh_version: ${{ steps.check.outputs.libssh_version }}
       curl_version: ${{ steps.check.outputs.curl_version }}
       llama_version: ${{ steps.check.outputs.llama_version }}
+      libssh2_version: ${{ steps.check.outputs.libssh2_version }}
+      libgit2_version: ${{ steps.check.outputs.libgit2_version }}
     steps:
       - uses: actions/checkout@v5
 
@@ -35,10 +39,14 @@ jobs:
           VNC_UPDATED="false"
           CURL_UPDATED="false"
           LLAMA_UPDATED="false"
+          LIBSSH2_UPDATED="false"
+          LIBGIT2_UPDATED="false"
           OPENSSL_NEW_VERSION=""
           LIBSSH_NEW_VERSION=""
           CURL_NEW_VERSION=""
           LLAMA_NEW_VERSION=""
+          LIBSSH2_NEW_VERSION=""
+          LIBGIT2_NEW_VERSION=""
 
           # ========== 1. OpenSSL (GitHub Releases) ==========
           echo "==> 检查 OpenSSL 最新版本..."
@@ -160,6 +168,53 @@ jobs:
             echo "已是最新版本"
           fi
 
+          # ========== 6. libssh2 (GitHub Latest Release) ==========
+          echo ""
+          echo "==> 检查 libssh2 最新版本..."
+          CURRENT_LIBSSH2=$(grep -E '^LIBSSH2_VERSION=' LibSSH2/build_xcframework.sh | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          echo "当前 libssh2 版本: ${CURRENT_LIBSSH2}"
+
+          LATEST_LIBSSH2=$(curl -fsSL "https://api.github.com/repos/libssh2/libssh2/releases/latest" \
+            | python3 -c "
+          import json, sys
+          r = json.load(sys.stdin)
+          print(r.get('tag_name', '').replace('libssh2-', '', 1))
+          ")
+
+          if [ -n "${LATEST_LIBSSH2}" ] && [ "${CURRENT_LIBSSH2}" != "${LATEST_LIBSSH2}" ]; then
+            echo "发现新版本: ${LATEST_LIBSSH2}"
+            sed -i.bak "s/LIBSSH2_VERSION=\"${CURRENT_LIBSSH2}\"/LIBSSH2_VERSION=\"${LATEST_LIBSSH2}\"/" LibSSH2/build_xcframework.sh
+            rm -f LibSSH2/build_xcframework.sh.bak
+            LIBSSH2_UPDATED="true"
+            LIBSSH2_NEW_VERSION="${LATEST_LIBSSH2}"
+          else
+            echo "已是最新版本"
+          fi
+
+          # ========== 7. libgit2 (GitHub Latest Release) ==========
+          echo ""
+          echo "==> 检查 libgit2 最新版本..."
+          CURRENT_LIBGIT2=$(grep -E '^LIBGIT2_VERSION=' LibGit2/build_xcframework.sh | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          echo "当前 libgit2 版本: ${CURRENT_LIBGIT2}"
+
+          LATEST_LIBGIT2=$(curl -fsSL "https://api.github.com/repos/libgit2/libgit2/releases/latest" \
+            | python3 -c "
+          import json, sys
+          r = json.load(sys.stdin)
+          tag = r.get('tag_name', '')
+          print(tag[1:] if tag.startswith('v') else tag)
+          ")
+
+          if [ -n "${LATEST_LIBGIT2}" ] && [ "${CURRENT_LIBGIT2}" != "${LATEST_LIBGIT2}" ]; then
+            echo "发现新版本: ${LATEST_LIBGIT2}"
+            sed -i.bak "s/LIBGIT2_VERSION=\"${CURRENT_LIBGIT2}\"/LIBGIT2_VERSION=\"${LATEST_LIBGIT2}\"/" LibGit2/build_xcframework.sh
+            rm -f LibGit2/build_xcframework.sh.bak
+            LIBGIT2_UPDATED="true"
+            LIBGIT2_NEW_VERSION="${LATEST_LIBGIT2}"
+          else
+            echo "已是最新版本"
+          fi
+
           # ========== 输出结果 ==========
           echo ""
           echo "=========================================="
@@ -169,6 +224,8 @@ jobs:
           echo "  VNC:     ${VNC_UPDATED}"
           echo "  curl:    ${CURL_UPDATED} ${CURL_NEW_VERSION}"
           echo "  Llama:   ${LLAMA_UPDATED} ${LLAMA_NEW_VERSION}"
+          echo "  libssh2: ${LIBSSH2_UPDATED} ${LIBSSH2_NEW_VERSION}"
+          echo "  libgit2: ${LIBGIT2_UPDATED} ${LIBGIT2_NEW_VERSION}"
           echo "=========================================="
 
           echo "openssl_updated=${OPENSSL_UPDATED}" >> "$GITHUB_OUTPUT"
@@ -176,13 +233,17 @@ jobs:
           echo "vnc_updated=${VNC_UPDATED}" >> "$GITHUB_OUTPUT"
           echo "curl_updated=${CURL_UPDATED}" >> "$GITHUB_OUTPUT"
           echo "llama_updated=${LLAMA_UPDATED}" >> "$GITHUB_OUTPUT"
+          echo "libssh2_updated=${LIBSSH2_UPDATED}" >> "$GITHUB_OUTPUT"
+          echo "libgit2_updated=${LIBGIT2_UPDATED}" >> "$GITHUB_OUTPUT"
           echo "openssl_version=${OPENSSL_NEW_VERSION}" >> "$GITHUB_OUTPUT"
           echo "libssh_version=${LIBSSH_NEW_VERSION}" >> "$GITHUB_OUTPUT"
           echo "curl_version=${CURL_NEW_VERSION}" >> "$GITHUB_OUTPUT"
           echo "llama_version=${LLAMA_NEW_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "libssh2_version=${LIBSSH2_NEW_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "libgit2_version=${LIBGIT2_NEW_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Commit version updates
-        if: steps.check.outputs.openssl_updated == 'true' || steps.check.outputs.libssh_updated == 'true' || steps.check.outputs.vnc_updated == 'true' || steps.check.outputs.curl_updated == 'true' || steps.check.outputs.llama_updated == 'true'
+        if: steps.check.outputs.openssl_updated == 'true' || steps.check.outputs.libssh_updated == 'true' || steps.check.outputs.vnc_updated == 'true' || steps.check.outputs.curl_updated == 'true' || steps.check.outputs.llama_updated == 'true' || steps.check.outputs.libssh2_updated == 'true' || steps.check.outputs.libgit2_updated == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -203,6 +264,12 @@ jobs:
           if [ "${{ steps.check.outputs.llama_updated }}" == "true" ]; then
             ADD_FILES="${ADD_FILES} llama_version.txt"
           fi
+          if [ "${{ steps.check.outputs.libssh2_updated }}" == "true" ]; then
+            ADD_FILES="${ADD_FILES} LibSSH2/build_xcframework.sh"
+          fi
+          if [ "${{ steps.check.outputs.libgit2_updated }}" == "true" ]; then
+            ADD_FILES="${ADD_FILES} LibGit2/build_xcframework.sh"
+          fi
 
           git add ${ADD_FILES}
 
@@ -212,13 +279,15 @@ jobs:
           [ "${{ steps.check.outputs.vnc_updated }}" == "true" ] && MSG="${MSG}libvncserver=master "
           [ "${{ steps.check.outputs.curl_updated }}" == "true" ] && MSG="${MSG}curl=${{ steps.check.outputs.curl_version }} "
           [ "${{ steps.check.outputs.llama_updated }}" == "true" ] && MSG="${MSG}llama=${{ steps.check.outputs.llama_version }} "
+          [ "${{ steps.check.outputs.libssh2_updated }}" == "true" ] && MSG="${MSG}libssh2=${{ steps.check.outputs.libssh2_version }} "
+          [ "${{ steps.check.outputs.libgit2_updated }}" == "true" ] && MSG="${MSG}libgit2=${{ steps.check.outputs.libgit2_version }} "
           MSG="${MSG})"
 
           git commit -m "${MSG}"
           git push
 
       - name: Trigger build workflow
-        if: steps.check.outputs.openssl_updated == 'true' || steps.check.outputs.libssh_updated == 'true' || steps.check.outputs.vnc_updated == 'true' || steps.check.outputs.curl_updated == 'true' || steps.check.outputs.llama_updated == 'true'
+        if: steps.check.outputs.openssl_updated == 'true' || steps.check.outputs.libssh_updated == 'true' || steps.check.outputs.vnc_updated == 'true' || steps.check.outputs.curl_updated == 'true' || steps.check.outputs.llama_updated == 'true' || steps.check.outputs.libssh2_updated == 'true' || steps.check.outputs.libgit2_updated == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -235,6 +304,12 @@ jobs:
           fi
           if [ "${{ steps.check.outputs.llama_updated }}" == "true" ]; then
             [ "${BUILD_LIBS}" != "none" ] && BUILD_LIBS="${BUILD_LIBS},llama" || BUILD_LIBS="llama"
+          fi
+          if [ "${{ steps.check.outputs.libssh2_updated }}" == "true" ]; then
+            [ "${BUILD_LIBS}" != "none" ] && BUILD_LIBS="${BUILD_LIBS},libssh2" || BUILD_LIBS="libssh2"
+          fi
+          if [ "${{ steps.check.outputs.libgit2_updated }}" == "true" ]; then
+            [ "${BUILD_LIBS}" != "none" ] && BUILD_LIBS="${BUILD_LIBS},libgit2" || BUILD_LIBS="libgit2"
           fi
 
           echo "触发构建: ${BUILD_LIBS}"

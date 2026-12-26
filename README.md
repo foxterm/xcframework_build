@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文文档](README_CN.md)
 
-Automated compilation of OpenSSL / libssh / libvncserver / curl / llama.cpp into Apple platform XCFrameworks — with daily dependency version checks and auto-push to target repositories.
+Automated compilation of OpenSSL / libssh / libvncserver / libssh2 / libgit2 / curl / llama.cpp into Apple platform XCFrameworks — with daily dependency version checks and auto-push to target repositories.
 
 > This library is a dedicated core component for the [FoxTerm](https://foxterm.app/) app. Download it here: [https://foxterm.app/](https://foxterm.app/)
 
@@ -20,8 +20,8 @@ graph LR
     B --> C["🚀 Push to\nRepositories"]
 
     A -.->|APIs| A1["OpenSSL · GitLab · GitHub · curl.se"]
-    B -.->|Artifacts| B1["OpenSSL · CSSH · VNC · Curl · Llama"]
-    C -.->|Targets| C1["foxterm/OpenSSL · SSH · VNC · curl · Llama"]
+    B -.->|Artifacts| B1["OpenSSL · CSSH · VNC · libssh2 · Curl · libgit2 · Llama"]
+    C -.->|Targets| C1["foxterm/OpenSSL · SSH · VNC · libssh2 · curl · libgit2 · Llama"]
 
     style A fill:#e8f5e9,stroke:#4caf50,color:#1b5e20
     style B fill:#e3f2fd,stroke:#2196f3,color:#0d47a1
@@ -36,6 +36,8 @@ graph LR
 | `libssh.xcframework` | [libssh/libssh](https://gitlab.com/libssh/libssh-mirror) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/SSH](https://github.com/foxterm/SSH) |
 | `libvncclient.xcframework` | [LibVNC/libvncserver](https://github.com/LibVNC/libvncserver) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/VNC](https://github.com/foxterm/VNC) |
 | `curl.xcframework` | [curl/curl](https://github.com/curl/curl) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/curl](https://github.com/foxterm/curl) |
+| `libssh2.xcframework` | [libssh2/libssh2](https://github.com/libssh2/libssh2) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/libssh2](https://github.com/foxterm/libssh2) |
+| `libgit2.xcframework` | [libgit2/libgit2](https://github.com/libgit2/libgit2) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/libgit2](https://github.com/foxterm/libgit2) |
 | `llama.xcframework` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/Llama](https://github.com/foxterm/Llama) |
 
 ## Core Features
@@ -45,7 +47,7 @@ graph LR
 OpenSSL compilation uses aggressive trimming strategy, keeping only APIs actually used by FoxTerm:
 
 ```bash
-# Kept: AES, DES, ChaCha20, RSA, ECDSA, Ed25519, ECDH, X25519, SHA-1/2, TLS/SSL, X509
+# Kept: AES, DES, ChaCha20, RSA, ECDSA, Ed25519, ECDH, X25519, SHA-1/2, MD4, TLS/SSL, X509
 # Trimmed: 30+ unnecessary algorithms and modules
 
 # Compilation optimization: -Oz (minimum size) + strip -x (strip local symbols)
@@ -63,6 +65,8 @@ Automatically checks for dependency updates daily at UTC 00:00:
 | libvncserver | Commit SHA Comparison | `api.github.com/repos/LibVNC/libvncserver/commits/master` |
 | curl | Official version feed | `curl.se/info` |
 | llama.cpp | GitHub Latest Release | `api.github.com/repos/ggml-org/llama.cpp/releases/latest` |
+| libssh2 | GitHub Latest Release | `api.github.com/repos/libssh2/libssh2/releases/latest` |
+| libgit2 | GitHub Latest Release | `api.github.com/repos/libgit2/libgit2/releases/latest` |
 
 When new versions are detected, automatically:
 1. Updates version numbers in build scripts
@@ -74,7 +78,7 @@ When new versions are detected, automatically:
 ```mermaid
 graph TD
     subgraph "GitHub Actions Cache"
-        O["OpenSSL Build Cache\nKey: openssl-{version}-macos15\n→ Skip compilation when version unchanged"]
+        O["OpenSSL Build Cache\nKey: openssl-{version}-macos15-{script-hash}\n→ Skip compilation while version and build script are unchanged"]
         L["Llama Build Cache\nKey: llama-{version}-macos15\n→ Skip compilation when version unchanged"]
         S["Source Code Cache\nKey: {lib}-sources-{hash}\n→ Avoid repeated cloning/downloading"]
     end
@@ -99,6 +103,11 @@ Build XCFrameworks Workflow
 │   ├─ Merge libssl + libcrypto
 │   └─ Save cache
 │
+├─▶ Build libssh2
+│   ├─ Link against OpenSSL artifacts
+│   ├─ Compile (4 architectures)
+│   └─ Package xcframework
+│
 ├─▶ Build CSSH (libssh)
 │   ├─ Link against OpenSSL artifacts
 │   ├─ Compile (4 architectures)
@@ -111,7 +120,12 @@ Build XCFrameworks Workflow
 │   └─ Package xcframework
 │
 ├─▶ Build Curl (libcurl)
-│   ├─ Link against OpenSSL artifacts (no bundled OpenSSL)
+│   ├─ Link against OpenSSL + libssh2 artifacts (no bundled OpenSSL / libssh2)
+│   ├─ Compile (4 architectures)
+│   └─ Package xcframework
+│
+├─▶ Build libgit2
+│   ├─ Link against OpenSSL + libssh2 artifacts
 │   ├─ Compile (4 architectures)
 │   └─ Package xcframework
 │
@@ -122,7 +136,9 @@ Build XCFrameworks Workflow
     ├─ foxterm/OpenSSL ← OpenSSL.xcframework
     ├─ foxterm/SSH ← libssh.xcframework
     ├─ foxterm/VNC ← libvncclient.xcframework
+    ├─ foxterm/libssh2 ← libssh2.xcframework
     ├─ foxterm/curl ← curl.xcframework
+    ├─ foxterm/libgit2 ← libgit2.xcframework
     └─ foxterm/Llama ← llama.xcframework
 ```
 
@@ -146,11 +162,17 @@ gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_lib
 # VNC only (OpenSSL is built automatically if the cache is missing)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=vnc
 
-# Curl only (OpenSSL is built automatically if the cache is missing)
+# Curl only (OpenSSL and libssh2 are built automatically if their caches are missing)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=curl
 
 # OpenSSL + Curl
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=openssl+curl
+
+# libssh2 only (OpenSSL is built automatically if the cache is missing)
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=libssh2
+
+# libgit2 only (OpenSSL and libssh2 are built automatically if their caches are missing)
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=libgit2
 
 # Llama only (standalone, no OpenSSL needed)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=llama
@@ -191,11 +213,27 @@ cd VNC
 bash build_xcframework.sh
 ```
 
+### Build libssh2
+
+```bash
+cd LibSSH2
+# Ensure OpenSSL is built to ../OpenSSL/openssl_xcframework_build/
+bash build_xcframework.sh
+```
+
 ### Build Curl (libcurl)
 
 ```bash
 cd Curl
-# Ensure OpenSSL is built to ../OpenSSL/openssl_xcframework_build/
+# Ensure OpenSSL and libssh2 are built
+bash build_xcframework.sh
+```
+
+### Build libgit2
+
+```bash
+cd LibGit2
+# Ensure OpenSSL and libssh2 are built
 bash build_xcframework.sh
 ```
 
@@ -234,6 +272,12 @@ xcframework_build/
 ├── Curl/
 │   ├── build_xcframework.sh          # curl build script
 │   └── xcframework_build/            # Build artifacts (gitignored)
+├── LibSSH2/
+│   ├── build_xcframework.sh          # libssh2 build script
+│   └── xcframework_build/            # Build artifacts (gitignored)
+├── LibGit2/
+│   ├── build_xcframework.sh          # libgit2 build script
+│   └── xcframework_build/            # Build artifacts (gitignored)
 ├── vnc_master_hash.txt               # libvncserver master branch tracking
 ├── llama_version.txt                 # llama.cpp version tracking (CI-maintained)
 ├── README.md                         # English documentation
@@ -246,10 +290,13 @@ Build scripts support overriding default configuration via environment variables
 
 | Variable | Description | Default Value |
 |----------|-------------|---------------|
-| `OPENSSL_VERSION` | OpenSSL version tag | `openssl-4.1.0` |
+| `OPENSSL_VERSION` | OpenSSL version tag | `openssl-4.1.1` |
 | `LIBSSH_VERSION` | libssh version number | `0.12.2` |
 | `CURL_VERSION` | curl version number | `8.24.0` |
+| `LIBSSH2_VERSION` | libssh2 version number | `1.11.1` |
+| `LIBGIT2_VERSION` | libgit2 version number | `2.0.0` |
 | `OPENSSL_BUILD_DIR` | OpenSSL artifacts path (for CI) | Script relative path |
+| `LIBSSH2_BUILD_DIR` | libssh2 artifacts path (for CI) | Script relative path |
 
 > Note: Llama version is tracked via `llama_version.txt` (updated by CI from llama.cpp GitHub Latest Release). No local version variable.
 
@@ -272,8 +319,14 @@ update the `GH_PAT` secret. Used to push build artifacts to:
 - `foxterm/OpenSSL`
 - `foxterm/SSH`
 - `foxterm/VNC`
+- `foxterm/libssh2`
 - `foxterm/curl`
+- `foxterm/libgit2`
 - `foxterm/Llama`
+
+The workflow auto-creates `foxterm/libssh2` and `foxterm/libgit2` when they are missing
+and generates their `Package.swift`; the PAT therefore also needs permission to create
+repositories (classic `repo` scope, or fine-grained `Administration: Read and write`).
 
 ## Technical Details
 
@@ -294,13 +347,16 @@ update the `GH_PAT` secret. Used to push build artifacts to:
 - SSL 3.0, TLS 1.0, TLS 1.1, DTLS
 
 **Disabled Encryption Algorithms:**
-- ARIA, Camellia, CAST, IDEA, RC2, RC5, SEED, SM2, SM3, SM4, Whirlpool, BLAKE2, RMD160, MD4
+- ARIA, Camellia, CAST, IDEA, RC2, RC5, SEED, SM2, SM3, SM4, Whirlpool, BLAKE2, RMD160
 
 **Disabled Features:**
 - Compression, OCB, CT, PSK, SRP, SRTP, Scrypt, TS, CMS, GOST, KTLS, FIPS, SCTP
 
 **Enabled for curl:**
 - QUIC (HTTP/3) and ECH; `dgram` is kept enabled and SCTP is disabled explicitly
+
+**Enabled for libgit2:**
+- MD4 is kept enabled for NTLM authentication
 
 **Disabled Modules:**
 - Engine, Dynamic modules, Filenames tracking, Async operations
@@ -319,13 +375,33 @@ VNC build includes the following statically linked dependencies:
 `Curl/build_xcframework.sh` is adapted from [greatfire/curl-apple](https://github.com/greatfire/curl-apple/blob/main/build-apple.sh):
 
 - Downloads the official `curl-<version>.tar.gz` release
-- Builds optional dependencies statically per architecture: Brotli, zstd, nghttp2 (HTTP/2), nghttp3 + ngtcp2 (HTTP/3 over the OpenSSL QUIC API), libidn2 (IDN, with its bundled libunistring), libpsl (PSL), libssh2 (SCP/SFTP)
+- Builds optional dependencies statically per architecture: Brotli, zstd, nghttp2 (HTTP/2), nghttp3 + ngtcp2 (HTTP/3 over the OpenSSL QUIC API), libidn2 (IDN, with its bundled libunistring), libpsl (PSL)
 - Configures a static libcurl per architecture with `--with-openssl`, reusing the per-target OpenSSL artifacts from `OpenSSL/openssl_xcframework_build`
 - Enables HTTP/2, HTTP/3, WebSockets, ECH, HTTPS RR, proxy-HTTP3, SSL session export, HTTP Message Signatures (some are experimental), and the Apple GSS Framework (Kerberos/SPNEGO)
-- Merges all optional static dependencies into `libcurl.a`, so consumers still only link curl, OpenSSL and the system zlib
+- Merges its optional static dependencies into `libcurl.a`; OpenSSL and libssh2 are separate xcframeworks, so SCP/SFTP support links against `libssh2.xcframework`
 - Outputs `curl.xcframework` (library slices + `curl/` headers + `module.modulemap`); OpenSSL is **not** bundled
-- Consumers link `curl`, `OpenSSL`, `z`, `-liconv`, and `-framework GSS`; the macOS slice also requires `CoreFoundation` / `CoreServices` / `SystemConfiguration`
+- Consumers link `curl`, `libssh2`, `OpenSSL`, `z`, `-liconv`, and `-framework GSS`; the macOS slice also requires `CoreFoundation` / `CoreServices` / `SystemConfiguration`
 - LDAP/LDAPS, libgsasl and c-ares are not built (the built-in threaded resolver is used); libpsl uses its built-in PSL data without runtime IDNA conversion; Apple SecTrust/AppleIDN are not enabled (OpenSSL verification and libidn2 are used)
+
+### libssh2 Build Approach
+
+`LibSSH2/build_xcframework.sh`:
+
+- Downloads the official libssh2 release tarball
+- Builds static libssh2 per architecture against the per-target OpenSSL artifacts, with system zlib compression
+- Outputs `libssh2.xcframework` (library slices + headers + `module.modulemap`); OpenSSL is **not** bundled
+- Consumers link `libssh2`, `OpenSSL` and `z`
+- CI auto-creates `foxterm/libssh2` and generates its `Package.swift`
+
+### libgit2 Build Approach
+
+`LibGit2/build_xcframework.sh`:
+
+- Downloads the libgit2 release tarball (`v<version>`)
+- Builds static libgit2 per architecture with OpenSSL (HTTPS, SHA-256, MD4 for NTLM), libssh2 (SSH), system zlib, iconv/i18n and the Apple GSS Framework (Negotiate)
+- Outputs `libgit2.xcframework` (library slices + headers + `module.modulemap`); OpenSSL and libssh2 are **not** bundled
+- Consumers link `libgit2`, `libssh2`, `OpenSSL`, `z`, `-liconv` and `-framework GSS`
+- CI auto-creates `foxterm/libgit2` and generates its `Package.swift`
 
 ### llama.cpp Build Approach
 
@@ -350,6 +426,7 @@ Build scripts are licensed under the MIT License. Each dependency library follow
 - libssh: [LGPL 2.1](https://gitlab.com/libssh/libssh-mirror/-/blob/master/COPYING)
 - libvncserver: [GPL 2.0](https://github.com/LibVNC/libvncserver/blob/master/COPYING)
 - curl: [curl License](https://github.com/curl/curl/blob/master/COPYING)
+- libgit2: [GPL 2.0 with linking exception](https://github.com/libgit2/libgit2/blob/main/COPYING)
 - llama.cpp: [MIT](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)
 - Brotli: [MIT](https://github.com/google/brotli/blob/master/LICENSE)
 - zstd: [BSD 3-Clause](https://github.com/facebook/zstd/blob/dev/LICENSE)

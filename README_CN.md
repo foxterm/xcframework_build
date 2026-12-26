@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文文档](README_CN.md)
 
-自动化编译 OpenSSL / libssh / libvncserver / curl / llama.cpp 为 Apple 平台 XCFramework — 每日自动检测依赖版本更新并推送到目标仓库。
+自动化编译 OpenSSL / libssh / libvncserver / libssh2 / libgit2 / curl / llama.cpp 为 Apple 平台 XCFramework — 每日自动检测依赖版本更新并推送到目标仓库。
 
 > 本库为 [FoxTerm](https://foxterm.app/) APP 专用核心组件，欢迎下载使用：[https://foxterm.app/](https://foxterm.app/)
 
@@ -20,8 +20,8 @@ graph LR
     B --> C["🚀 推送到\n目标仓库"]
 
     A -.->|API| A1["OpenSSL · GitLab · GitHub · curl.se"]
-    B -.->|产物| B1["OpenSSL · CSSH · VNC · Curl · Llama"]
-    C -.->|目标| C1["foxterm/OpenSSL · SSH · VNC · curl · Llama"]
+    B -.->|产物| B1["OpenSSL · CSSH · VNC · libssh2 · Curl · libgit2 · Llama"]
+    C -.->|目标| C1["foxterm/OpenSSL · SSH · VNC · libssh2 · curl · libgit2 · Llama"]
 
     style A fill:#e8f5e9,stroke:#4caf50,color:#1b5e20
     style B fill:#e3f2fd,stroke:#2196f3,color:#0d47a1
@@ -35,6 +35,8 @@ graph LR
 | `libssh.xcframework` | [libssh/libssh](https://gitlab.com/libssh/libssh-mirror) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/SSH](https://github.com/foxterm/SSH) |
 | `libvncclient.xcframework` | [LibVNC/libvncserver](https://github.com/LibVNC/libvncserver) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/VNC](https://github.com/foxterm/VNC) |
 | `curl.xcframework` | [curl/curl](https://github.com/curl/curl) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/curl](https://github.com/foxterm/curl) |
+| `libssh2.xcframework` | [libssh2/libssh2](https://github.com/libssh2/libssh2) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/libssh2](https://github.com/foxterm/libssh2) |
+| `libgit2.xcframework` | [libgit2/libgit2](https://github.com/libgit2/libgit2) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/libgit2](https://github.com/foxterm/libgit2) |
 | `llama.xcframework` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/Llama](https://github.com/foxterm/Llama) |
 
 ## 核心特性
@@ -44,7 +46,7 @@ graph LR
 OpenSSL 编译采用激进的裁剪策略，仅保留 FoxTerm 实际使用的 API：
 
 ```bash
-# 保留: AES, DES, ChaCha20, RSA, ECDSA, Ed25519, ECDH, X25519, SHA-1/2, TLS/SSL, X509
+# 保留: AES, DES, ChaCha20, RSA, ECDSA, Ed25519, ECDH, X25519, SHA-1/2, MD4, TLS/SSL, X509
 # 裁剪: 30+ 不需要的算法和模块
 
 # 编译优化: -Oz (最小体积) + strip -x (剥离本地符号)
@@ -62,6 +64,8 @@ OpenSSL 编译采用激进的裁剪策略，仅保留 FoxTerm 实际使用的 AP
 | libvncserver | Commit SHA 对比 | `api.github.com/repos/LibVNC/libvncserver/commits/master` |
 | curl | 官方版本信息 | `curl.se/info` |
 | llama.cpp | GitHub Latest Release | `api.github.com/repos/ggml-org/llama.cpp/releases/latest` |
+| libssh2 | GitHub Latest Release | `api.github.com/repos/libssh2/libssh2/releases/latest` |
+| libgit2 | GitHub Latest Release | `api.github.com/repos/libgit2/libgit2/releases/latest` |
 
 发现新版本时自动：
 1. 更新构建脚本中的版本号
@@ -73,7 +77,7 @@ OpenSSL 编译采用激进的裁剪策略，仅保留 FoxTerm 实际使用的 AP
 ```mermaid
 graph TD
     subgraph "GitHub Actions 缓存"
-        O["OpenSSL 构建缓存\nKey: openssl-{version}-macos15\n→ 版本不变时跳过编译，直接使用缓存"]
+        O["OpenSSL 构建缓存\nKey: openssl-{version}-macos15-{script-hash}\n→ 脚本或版本变化时重新编译"]
         L["Llama 构建缓存\nKey: llama-{version}-macos15\n→ 版本不变时跳过编译，直接使用缓存"]
         S["源码缓存\nKey: {lib}-sources-{hash}\n→ 避免重复克隆/下载源码"]
     end
@@ -98,6 +102,11 @@ graph TD
 │   ├─ 合并 libssl + libcrypto
 │   └─ 保存缓存
 │
+├─▶ 构建 libssh2
+│   ├─ 链接 OpenSSL 产物
+│   ├─ 编译 (4 个架构)
+│   └─ 打包 xcframework
+│
 ├─▶ 构建 CSSH (libssh)
 │   ├─ 链接 OpenSSL 产物
 │   ├─ 编译 (4 个架构)
@@ -110,7 +119,12 @@ graph TD
 │   └─ 打包 xcframework
 │
 ├─▶ 构建 Curl (libcurl)
-│   ├─ 链接 OpenSSL 产物 (不重复打包 OpenSSL)
+│   ├─ 链接 OpenSSL + libssh2 产物 (不重复打包 OpenSSL / libssh2)
+│   ├─ 编译 (4 个架构)
+│   └─ 打包 xcframework
+│
+├─▶ 构建 libgit2
+│   ├─ 链接 OpenSSL + libssh2 产物
 │   ├─ 编译 (4 个架构)
 │   └─ 打包 xcframework
 │
@@ -121,7 +135,9 @@ graph TD
     ├─ foxterm/OpenSSL ← OpenSSL.xcframework
     ├─ foxterm/SSH ← libssh.xcframework
     ├─ foxterm/VNC ← libvncclient.xcframework
+    ├─ foxterm/libssh2 ← libssh2.xcframework
     ├─ foxterm/curl ← curl.xcframework
+    ├─ foxterm/libgit2 ← libgit2.xcframework
     └─ foxterm/Llama ← llama.xcframework
 ```
 
@@ -145,11 +161,17 @@ gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_lib
 # 仅 VNC (OpenSSL 缓存缺失时会自动构建)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=vnc
 
-# 仅 Curl (OpenSSL 缓存缺失时会自动构建)
+# 仅 Curl (OpenSSL / libssh2 缓存缺失时会自动构建)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=curl
 
 # OpenSSL + Curl
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=openssl+curl
+
+# 仅 libssh2 (OpenSSL 缓存缺失时会自动构建)
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=libssh2
+
+# 仅 libgit2 (OpenSSL / libssh2 缓存缺失时会自动构建)
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=libgit2
 
 # 仅 Llama (独立构建，无需 OpenSSL)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=llama
@@ -190,11 +212,27 @@ cd VNC
 bash build_xcframework.sh
 ```
 
+### 编译 libssh2
+
+```bash
+cd LibSSH2
+# 确保 OpenSSL 已编译到 ../OpenSSL/openssl_xcframework_build/
+bash build_xcframework.sh
+```
+
 ### 编译 Curl (libcurl)
 
 ```bash
 cd Curl
-# 确保 OpenSSL 已编译到 ../OpenSSL/openssl_xcframework_build/
+# 确保 OpenSSL 和 libssh2 已编译
+bash build_xcframework.sh
+```
+
+### 编译 libgit2
+
+```bash
+cd LibGit2
+# 确保 OpenSSL 和 libssh2 已编译
 bash build_xcframework.sh
 ```
 
@@ -233,6 +271,12 @@ xcframework_build/
 ├── Curl/
 │   ├── build_xcframework.sh          # curl 构建脚本
 │   └── xcframework_build/            # 构建产物 (gitignored)
+├── LibSSH2/
+│   ├── build_xcframework.sh          # libssh2 构建脚本
+│   └── xcframework_build/            # 构建产物 (gitignored)
+├── LibGit2/
+│   ├── build_xcframework.sh          # libgit2 构建脚本
+│   └── xcframework_build/            # 构建产物 (gitignored)
 ├── vnc_master_hash.txt               # libvncserver master 分支追踪
 ├── llama_version.txt                 # llama.cpp 版本追踪 (CI 维护)
 ├── README.md                         # 英文文档
@@ -245,10 +289,13 @@ xcframework_build/
 
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
-| `OPENSSL_VERSION` | OpenSSL 版本标签 | `openssl-4.1.0` |
+| `OPENSSL_VERSION` | OpenSSL 版本标签 | `openssl-4.1.1` |
 | `LIBSSH_VERSION` | libssh 版本号 | `0.12.2` |
 | `CURL_VERSION` | curl 版本号 | `8.24.0` |
+| `LIBSSH2_VERSION` | libssh2 版本号 | `1.11.1` |
+| `LIBGIT2_VERSION` | libgit2 版本号 | `2.0.0` |
 | `OPENSSL_BUILD_DIR` | OpenSSL 产物路径 (CI 用) | 脚本相对路径 |
+| `LIBSSH2_BUILD_DIR` | libssh2 产物路径 (CI 用) | 脚本相对路径 |
 
 > 注：Llama 版本通过 `llama_version.txt` 追踪（CI 从 llama.cpp GitHub Latest Release 自动更新），无本地版本变量。
 
@@ -270,8 +317,13 @@ PAT 需要 classic token 的 `repo` 权限，或 fine-grained token 对以下仓
 - `foxterm/OpenSSL`
 - `foxterm/SSH`
 - `foxterm/VNC`
+- `foxterm/libssh2`
 - `foxterm/curl`
+- `foxterm/libgit2`
 - `foxterm/Llama`
+
+工作流会在 `foxterm/libssh2` 和 `foxterm/libgit2` 不存在时自动创建仓库并生成 `Package.swift`，
+因此 PAT 也需要创建仓库的权限（classic `repo` 权限，或 fine-grained 的 `Administration: Read and write`）。
 
 ## 技术细节
 
@@ -292,13 +344,16 @@ PAT 需要 classic token 的 `repo` 权限，或 fine-grained token 对以下仓
 - SSL 3.0, TLS 1.0, TLS 1.1, DTLS
 
 **禁用的加密算法:**
-- ARIA, Camellia, CAST, IDEA, RC2, RC5, SEED, SM2, SM3, SM4, Whirlpool, BLAKE2, RMD160, MD4
+- ARIA, Camellia, CAST, IDEA, RC2, RC5, SEED, SM2, SM3, SM4, Whirlpool, BLAKE2, RMD160
 
 **禁用的功能:**
 - Compression, OCB, CT, PSK, SRP, SRTP, Scrypt, TS, CMS, GOST, KTLS, FIPS, SCTP
 
 **为 curl 开启:**
 - QUIC (HTTP/3) 与 ECH；保留 `dgram`，显式禁用 SCTP
+
+**为 libgit2 开启:**
+- 保留 MD4 以支持 NTLM 认证
 
 **禁用的模块:**
 - Engine, Dynamic modules, Filenames tracking, Async operations
@@ -317,13 +372,33 @@ VNC 构建包含以下静态链接的依赖：
 `Curl/build_xcframework.sh` 改自 [greatfire/curl-apple](https://github.com/greatfire/curl-apple/blob/main/build-apple.sh)：
 
 - 下载 curl 官方发布包 `curl-<version>.tar.gz`
-- 每个架构静态编译可选依赖：Brotli、zstd、nghttp2 (HTTP/2)、nghttp3 + ngtcp2 (HTTP/3，使用 OpenSSL QUIC API)、libidn2 (IDN，使用其自带的 libunistring)、libpsl (PSL)、libssh2 (SCP/SFTP)
+- 每个架构静态编译可选依赖：Brotli、zstd、nghttp2 (HTTP/2)、nghttp3 + ngtcp2 (HTTP/3，使用 OpenSSL QUIC API)、libidn2 (IDN，使用其自带的 libunistring)、libpsl (PSL)
 - 每个架构以 `--with-openssl` 静态编译 libcurl，复用 `OpenSSL/openssl_xcframework_build` 中按架构的 OpenSSL 产物
 - 开启 HTTP/2、HTTP/3、WebSockets、ECH、HTTPS RR、proxy-HTTP3、SSL 会话导出、HTTP Message Signatures（部分为实验特性），以及 Apple GSS Framework (Kerberos/SPNEGO)
-- 所有可选静态依赖都会合并进 `libcurl.a`，使用方仍然只需链接 curl、OpenSSL 和系统 zlib
+- 上述可选静态依赖合并进 `libcurl.a`；OpenSSL 与 libssh2 是独立 xcframework，SCP/SFTP 支持需链接 `libssh2.xcframework`
 - 输出 `curl.xcframework` (静态库切片 + `curl/` 头文件 + `module.modulemap`)；**不内嵌 OpenSSL**
-- 使用方需链接 `curl`、`OpenSSL`、`z`、`-liconv` 和 `-framework GSS`；macOS 切片还需 `CoreFoundation` / `CoreServices` / `SystemConfiguration`
+- 使用方需链接 `curl`、`libssh2`、`OpenSSL`、`z`、`-liconv` 和 `-framework GSS`；macOS 切片还需 `CoreFoundation` / `CoreServices` / `SystemConfiguration`
 - 未构建 LDAP/LDAPS、libgsasl 和 c-ares（DNS 使用内置 threaded resolver）；libpsl 使用内置 PSL 数据，未启用 runtime IDNA 转换；未启用 Apple SecTrust/AppleIDN（分别使用 OpenSSL 验证与 libidn2）
+
+### libssh2 构建方式
+
+`LibSSH2/build_xcframework.sh`：
+
+- 下载 libssh2 官方发布包
+- 每个架构静态编译 libssh2，链接按架构的 OpenSSL 产物，并使用系统 zlib 压缩
+- 输出 `libssh2.xcframework` (静态库切片 + 头文件 + `module.modulemap`)；**不内嵌 OpenSSL**
+- 使用方需链接 `libssh2`、`OpenSSL` 和 `z`
+- CI 会自动创建 `foxterm/libssh2` 并生成 `Package.swift`
+
+### libgit2 构建方式
+
+`LibGit2/build_xcframework.sh`：
+
+- 下载 libgit2 发布包 (`v<version>`)
+- 每个架构静态编译 libgit2，使用 OpenSSL (HTTPS、SHA-256、NTLM 所需 MD4)、libssh2 (SSH)、系统 zlib、iconv/i18n 与 Apple GSS Framework (Negotiate)
+- 输出 `libgit2.xcframework` (静态库切片 + 头文件 + `module.modulemap`)；**不内嵌 OpenSSL、libssh2**
+- 使用方需链接 `libgit2`、`libssh2`、`OpenSSL`、`z`、`-liconv` 和 `-framework GSS`
+- CI 会自动创建 `foxterm/libgit2` 并生成 `Package.swift`
 
 ### llama.cpp 构建方式
 
@@ -348,6 +423,7 @@ Llama 构建**直接运行官方 [build-xcframework.sh](https://github.com/ggml-
 - libssh: [LGPL 2.1](https://gitlab.com/libssh/libssh-mirror/-/blob/master/COPYING)
 - libvncserver: [GPL 2.0](https://github.com/LibVNC/libvncserver/blob/master/COPYING)
 - curl: [curl License](https://github.com/curl/curl/blob/master/COPYING)
+- libgit2: [GPL 2.0 with linking exception](https://github.com/libgit2/libgit2/blob/main/COPYING)
 - llama.cpp: [MIT](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)
 - Brotli: [MIT](https://github.com/google/brotli/blob/master/LICENSE)
 - zstd: [BSD 3-Clause](https://github.com/facebook/zstd/blob/dev/LICENSE)

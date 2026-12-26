@@ -35,9 +35,9 @@ fi
 
 # ================= 2. 编译各架构 OpenSSL (极致体积优化) =================
 
-# 裁剪标志：基于 libssh + libvncserver + libcurl 实际使用的 API 精确裁剪
-# 保留: AES, DES, Blowfish, ChaCha20, Poly1305, RSA, ECDSA, Ed25519, ECDH, X25519, SHA-1/2, MD5, HMAC, TLS/SSL, X509
-# curl 需要 QUIC (HTTP/3) 与 ECH，因此不再禁用 dgram / quic
+# 裁剪标志：基于 libssh + libvncserver + libcurl + libgit2 实际使用的 API 精确裁剪
+# 保留: AES, DES, Blowfish, ChaCha20, Poly1305, RSA, ECDSA, Ed25519, ECDH, X25519, SHA-1/2, MD4, MD5, HMAC, TLS/SSL, X509
+# curl 需要 QUIC (HTTP/3) 与 ECH；libgit2 的 NTLM 需要 MD4，因此不再禁用 dgram / quic / md4
 OPENSSL_NO_FLAGS=(
     no-shared
     no-async
@@ -68,7 +68,6 @@ OPENSSL_NO_FLAGS=(
     no-whirlpool
     no-blake2
     no-rmd160
-    no-md4
 
     # 不需要的功能
     no-comp

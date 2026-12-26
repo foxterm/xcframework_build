@@ -11,5 +11,9 @@ VNC/xcframework/
 VNC/xcframework_build/
 Curl/xcframework/
 Curl/xcframework_build/
+LibSSH2/xcframework/
+LibSSH2/xcframework_build/
+LibGit2/xcframework/
+LibGit2/xcframework_build/
 Llama/
 build_log.txt

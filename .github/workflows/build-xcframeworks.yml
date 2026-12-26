@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       build_libs:
-        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, openssl+cssh, openssl+vnc, openssl+curl'
+        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, libssh2, libgit2 (comma or + separated)'
         default: 'all'
         type: string
   workflow_dispatch:
     inputs:
       build_libs:
-        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, openssl+cssh, openssl+vnc, openssl+curl'
+        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, libssh2, libgit2 (comma or + separated)'
         default: 'all'
         type: string
 
@@ -25,14 +25,22 @@ jobs:
           GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           if [ -z "${GH_PAT}" ]; then
-            echo "::error::secrets.GH_PAT is not configured; cannot push to foxterm/{OpenSSL,SSH,VNC,Llama,curl}."
+            echo "::error::secrets.GH_PAT is not configured; cannot push to foxterm/{OpenSSL,SSH,VNC,Llama,curl,libssh2,libgit2}."
             exit 1
           fi
-          for repo in OpenSSL SSH VNC Llama curl; do
+          for repo in OpenSSL SSH VNC Llama curl libssh2 libgit2; do
             code=$(curl -sS -o /tmp/gh_pat_repo.json -w '%{http_code}' \
               -H "Authorization: Bearer ${GH_PAT}" \
               -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/foxterm/${repo}")
+            if [ "${code}" = "404" ]; then
+              case "${repo}" in
+                libssh2|libgit2)
+                  echo "::notice::foxterm/${repo} does not exist yet; it will be created when artifacts are pushed"
+                  continue
+                  ;;
+              esac
+            fi
             if [ "${code}" != "200" ]; then
               echo "::error::GH_PAT is invalid/expired or has no access to foxterm/${repo} (HTTP ${code}). Update the secret with a PAT that has write access to all target repos."
               exit 1
@@ -52,7 +60,7 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
       # ================================================================
-      # OpenSSL — 版本标签始终计算，缓存始终恢复（CSSH/VNC/curl 依赖产物）
+      # OpenSSL — 版本标签始终计算，缓存始终恢复（CSSH/VNC/curl/libssh2/libgit2 依赖产物）
       # ================================================================
       - name: Get OpenSSL version tag
         run: |
@@ -77,8 +85,8 @@ jobs:
         # Build whenever OpenSSL itself is requested, OR when a library that links
         # against it is requested but the OpenSSL cache is cold. Scheduled builds
         # only pass e.g. "vnc", so without this a cold/expired cache leaves VNC,
-        # SSH and curl builds without OpenSSL artifacts.
-        if: (inputs.build_libs == 'all' || contains(inputs.build_libs, 'openssl') || contains(inputs.build_libs, 'cssh') || contains(inputs.build_libs, 'vnc') || contains(inputs.build_libs, 'curl')) && steps.openssl-cache.outputs.cache-hit != 'true'
+        # SSH, curl, libssh2 and libgit2 builds without OpenSSL artifacts.
+        if: (inputs.build_libs == 'all' || contains(inputs.build_libs, 'openssl') || contains(inputs.build_libs, 'cssh') || contains(inputs.build_libs, 'vnc') || contains(inputs.build_libs, 'curl') || contains(inputs.build_libs, 'libssh2') || contains(inputs.build_libs, 'libgit2')) && steps.openssl-cache.outputs.cache-hit != 'true'
         run: |
           rm -rf OpenSSL/openssl_xcframework_build/build OpenSSL/openssl_xcframework_build/xcframework OpenSSL/xcframework
           mkdir -p OpenSSL/openssl_xcframework_build
@@ -99,6 +107,38 @@ jobs:
             echo "$d: $(du -sh "$d" | cut -f1)"
           done
           exit 0
+
+      # ================================================================
+      # libssh2 — 独立发布；curl / libgit2 依赖产物
+      # ================================================================
+      - name: Get libssh2 version tag
+        run: |
+          VERSION=$(grep -E '^LIBSSH2_VERSION=' LibSSH2/build_xcframework.sh | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          echo "LIBSSH2_VERSION_TAG=${VERSION}" >> "$GITHUB_ENV"
+          echo "libssh2 version: ${VERSION}"
+
+      - name: Cache libssh2 sources
+        if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'libssh2') || contains(inputs.build_libs, 'curl') || contains(inputs.build_libs, 'libgit2')
+        uses: actions/cache@v6
+        with:
+          path: LibSSH2/xcframework_build/sources/
+          key: libssh2-sources-${{ env.LIBSSH2_VERSION_TAG }}-${{ hashFiles('LibSSH2/build_xcframework.sh') }}
+
+      - name: Build libssh2
+        if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'libssh2') || contains(inputs.build_libs, 'curl') || contains(inputs.build_libs, 'libgit2')
+        working-directory: ./LibSSH2
+        env:
+          OPENSSL_BUILD_DIR: ${{ github.workspace }}/OpenSSL/openssl_xcframework_build
+        run: |
+          echo "OPENSSL_BUILD_DIR=${OPENSSL_BUILD_DIR}"
+          ls -la "${OPENSSL_BUILD_DIR}/build/" || echo "OpenSSL build dir not found!"
+          bash build_xcframework.sh
+
+      - name: Report libssh2 sizes
+        if: always()
+        run: |
+          echo "=== libssh2 xcframework ==="
+          ls -lh LibSSH2/xcframework/libssh2.xcframework/ 2>/dev/null || echo "Not found"
 
       # ================================================================
       # CSSH (libssh)
@@ -165,8 +205,10 @@ jobs:
         working-directory: ./Curl
         env:
           OPENSSL_BUILD_DIR: ${{ github.workspace }}/OpenSSL/openssl_xcframework_build
+          LIBSSH2_BUILD_DIR: ${{ github.workspace }}/LibSSH2/xcframework_build
         run: |
           echo "OPENSSL_BUILD_DIR=${OPENSSL_BUILD_DIR}"
+          echo "LIBSSH2_BUILD_DIR=${LIBSSH2_BUILD_DIR}"
           ls -la "${OPENSSL_BUILD_DIR}/build/" || echo "OpenSSL build dir not found!"
           bash build_xcframework.sh
 
@@ -175,6 +217,41 @@ jobs:
         run: |
           echo "=== curl xcframework ==="
           ls -lh Curl/xcframework/curl.xcframework/ 2>/dev/null || echo "Not found"
+
+      # ================================================================
+      # libgit2 — 复用 OpenSSL / libssh2 产物
+      # ================================================================
+      - name: Get libgit2 version tag
+        run: |
+          VERSION=$(grep -E '^LIBGIT2_VERSION=' LibGit2/build_xcframework.sh | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          echo "LIBGIT2_VERSION_TAG=${VERSION}" >> "$GITHUB_ENV"
+          echo "libgit2 version: ${VERSION}"
+
+      - name: Cache libgit2 sources
+        if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'libgit2')
+        uses: actions/cache@v6
+        with:
+          path: LibGit2/xcframework_build/sources/
+          key: libgit2-sources-${{ env.LIBGIT2_VERSION_TAG }}-${{ hashFiles('LibGit2/build_xcframework.sh') }}
+
+      - name: Build libgit2
+        if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'libgit2')
+        working-directory: ./LibGit2
+        env:
+          OPENSSL_BUILD_DIR: ${{ github.workspace }}/OpenSSL/openssl_xcframework_build
+          LIBSSH2_BUILD_DIR: ${{ github.workspace }}/LibSSH2/xcframework_build
+        run: |
+          echo "OPENSSL_BUILD_DIR=${OPENSSL_BUILD_DIR}"
+          echo "LIBSSH2_BUILD_DIR=${LIBSSH2_BUILD_DIR}"
+          ls -la "${OPENSSL_BUILD_DIR}/build/" || echo "OpenSSL build dir not found!"
+          ls -la "${LIBSSH2_BUILD_DIR}/build/" || echo "libssh2 build dir not found!"
+          bash build_xcframework.sh
+
+      - name: Report libgit2 sizes
+        if: always()
+        run: |
+          echo "=== libgit2 xcframework ==="
+          ls -lh LibGit2/xcframework/libgit2.xcframework/ 2>/dev/null || echo "Not found"
 
       # ================================================================
       # Llama (llama.cpp) — 使用 llama.cpp 官方 build-xcframework.sh 编译
@@ -248,8 +325,12 @@ jobs:
             cp -R CSSH/xcframework/libssh.xcframework xcframeworks/
           [ -d "VNC/xcframework/libvncclient.xcframework" ] && \
             cp -R VNC/xcframework/libvncclient.xcframework xcframeworks/
+          [ -d "LibSSH2/xcframework/libssh2.xcframework" ] && \
+            cp -R LibSSH2/xcframework/libssh2.xcframework xcframeworks/
           [ -d "Curl/xcframework/curl.xcframework" ] && \
             cp -R Curl/xcframework/curl.xcframework xcframeworks/
+          [ -d "LibGit2/xcframework/libgit2.xcframework" ] && \
+            cp -R LibGit2/xcframework/libgit2.xcframework xcframeworks/
           [ -d "Llama/xcframework/llama.xcframework" ] && \
             cp -R Llama/xcframework/llama.xcframework xcframeworks/
           echo "=== Built xcframeworks ==="
@@ -296,6 +377,57 @@ jobs:
             echo "✓ 已推送 libssh.xcframework 到 foxterm/SSH"
           else
             echo "→ libssh 无变更，跳过"
+          fi
+
+      - name: Push libssh2 to foxterm/libssh2
+        if: success() && hashFiles('xcframeworks/libssh2.xcframework') != ''
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          cd /tmp
+          rm -rf libssh2
+          if ! git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/foxterm/libssh2.git" libssh2 2>/dev/null; then
+            echo "→ foxterm/libssh2 仓库不存在，正在创建..."
+            GH_TOKEN="${GH_PAT}" gh repo create foxterm/libssh2 --public \
+              --description "libssh2.xcframework for FoxTerm"
+            git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/foxterm/libssh2.git" libssh2
+          fi
+          cd libssh2
+          rm -rf libssh2.xcframework
+          cp -R ${GITHUB_WORKSPACE}/xcframeworks/libssh2.xcframework .
+          if [ ! -f Package.swift ]; then
+            cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.10
+          import PackageDescription
+
+          let package = Package(
+              name: "libssh2",
+              platforms: [
+                  .iOS(.v17),
+                  .macOS(.v14),
+              ],
+              products: [
+                  .library(name: "libssh2", targets: ["libssh2"]),
+              ],
+              targets: [
+                  .binaryTarget(
+                      name: "libssh2",
+                      path: "libssh2.xcframework"
+                  ),
+              ]
+          )
+          SWIFT
+            echo "→ 已生成 Package.swift"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add libssh2.xcframework Package.swift
+          if ! git diff --cached --quiet; then
+            git commit -m "build: update libssh2.xcframework (${LIBSSH2_VERSION_TAG})"
+            git push
+            echo "✓ 已推送 libssh2.xcframework 到 foxterm/libssh2"
+          else
+            echo "→ libssh2 无变更，跳过"
           fi
 
       - name: Push libvncclient to foxterm/VNC
@@ -389,6 +521,57 @@ jobs:
             echo "✓ 已推送 curl.xcframework 到 foxterm/curl"
           else
             echo "→ curl 无变更，跳过"
+          fi
+
+      - name: Push libgit2 to foxterm/libgit2
+        if: success() && hashFiles('xcframeworks/libgit2.xcframework') != ''
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          cd /tmp
+          rm -rf libgit2
+          if ! git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/foxterm/libgit2.git" libgit2 2>/dev/null; then
+            echo "→ foxterm/libgit2 仓库不存在，正在创建..."
+            GH_TOKEN="${GH_PAT}" gh repo create foxterm/libgit2 --public \
+              --description "libgit2.xcframework for FoxTerm"
+            git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/foxterm/libgit2.git" libgit2
+          fi
+          cd libgit2
+          rm -rf libgit2.xcframework
+          cp -R ${GITHUB_WORKSPACE}/xcframeworks/libgit2.xcframework .
+          if [ ! -f Package.swift ]; then
+            cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.10
+          import PackageDescription
+
+          let package = Package(
+              name: "libgit2",
+              platforms: [
+                  .iOS(.v17),
+                  .macOS(.v14),
+              ],
+              products: [
+                  .library(name: "libgit2", targets: ["libgit2"]),
+              ],
+              targets: [
+                  .binaryTarget(
+                      name: "libgit2",
+                      path: "libgit2.xcframework"
+                  ),
+              ]
+          )
+          SWIFT
+            echo "→ 已生成 Package.swift"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add libgit2.xcframework Package.swift
+          if ! git diff --cached --quiet; then
+            git commit -m "build: update libgit2.xcframework (${LIBGIT2_VERSION_TAG})"
+            git push
+            echo "✓ 已推送 libgit2.xcframework 到 foxterm/libgit2"
+          else
+            echo "→ libgit2 无变更，跳过"
           fi
 
       # ================================================================

@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       build_libs:
-        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, libssh2, libgit2 (comma or + separated)'
+        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, libssh2, libgit2, hermes (comma or + separated)'
         default: 'all'
         type: string
   workflow_dispatch:
     inputs:
       build_libs:
-        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, libssh2, libgit2 (comma or + separated)'
+        description: 'Libraries to build: all, openssl, cssh, vnc, curl, llama, libssh2, libgit2, hermes (comma or + separated)'
         default: 'all'
         type: string
 
@@ -25,17 +25,17 @@ jobs:
           GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           if [ -z "${GH_PAT}" ]; then
-            echo "::error::secrets.GH_PAT is not configured; cannot push to foxterm/{OpenSSL,SSH,VNC,Llama,curl,libssh2,libgit2}."
+            echo "::error::secrets.GH_PAT is not configured; cannot push to foxterm/{OpenSSL,SSH,VNC,Llama,curl,libssh2,libgit2,hermes}."
             exit 1
           fi
-          for repo in OpenSSL SSH VNC Llama curl libssh2 libgit2; do
+          for repo in OpenSSL SSH VNC Llama curl libssh2 libgit2 hermes; do
             code=$(curl -sS -o /tmp/gh_pat_repo.json -w '%{http_code}' \
               -H "Authorization: Bearer ${GH_PAT}" \
               -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/foxterm/${repo}")
             if [ "${code}" = "404" ]; then
               case "${repo}" in
-                libssh2|libgit2)
+                libssh2|libgit2|hermes)
                   echo "::notice::foxterm/${repo} does not exist yet; it will be created when artifacts are pushed"
                   continue
                   ;;
@@ -254,6 +254,42 @@ jobs:
           ls -lh LibGit2/xcframework/libgit2.xcframework/ 2>/dev/null || echo "Not found"
 
       # ================================================================
+      # Hermes (meta/hermes) — 静态 libhermes + JSI / NAPI
+      # ================================================================
+      - name: Get hermes version tag
+        run: |
+          VERSION=""
+          if [ -f hermes_commit_hash.txt ]; then
+            VERSION=$(tr -d '[:space:]' < hermes_commit_hash.txt)
+          fi
+          if [ -z "${VERSION}" ]; then
+            VERSION=$(curl -fsSL "https://api.github.com/repos/meta/hermes/commits/static_h" \
+              -H "Accept: application/vnd.github.v3.sha")
+          fi
+          echo "HERMES_VERSION_TAG=${VERSION}" >> "$GITHUB_ENV"
+          echo "Hermes commit: ${VERSION}"
+
+      - name: Cache hermes sources
+        if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'hermes')
+        uses: actions/cache@v6
+        with:
+          path: Hermes/xcframework_build/sources/
+          key: hermes-sources-${{ env.HERMES_VERSION_TAG }}-${{ hashFiles('Hermes/build_xcframework.sh') }}
+
+      - name: Build Hermes
+        if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'hermes')
+        working-directory: ./Hermes
+        run: |
+          echo "HERMES_VERSION_TAG=${HERMES_VERSION_TAG}"
+          bash build_xcframework.sh
+
+      - name: Report hermes sizes
+        if: always()
+        run: |
+          echo "=== hermes xcframework ==="
+          ls -lh Hermes/xcframework/hermes.xcframework/ 2>/dev/null || echo "Not found"
+
+      # ================================================================
       # Llama (llama.cpp) — 使用 llama.cpp 官方 build-xcframework.sh 编译
       #   ./build-xcframework.sh ios-sim ios-device macos
       #   官方脚本输出: llama.cpp/build-apple/llama.xcframework
@@ -331,6 +367,8 @@ jobs:
             cp -R Curl/xcframework/curl.xcframework xcframeworks/
           [ -d "LibGit2/xcframework/libgit2.xcframework" ] && \
             cp -R LibGit2/xcframework/libgit2.xcframework xcframeworks/
+          [ -d "Hermes/xcframework/hermes.xcframework" ] && \
+            cp -R Hermes/xcframework/hermes.xcframework xcframeworks/
           [ -d "Llama/xcframework/llama.xcframework" ] && \
             cp -R Llama/xcframework/llama.xcframework xcframeworks/
           echo "=== Built xcframeworks ==="
@@ -572,6 +610,57 @@ jobs:
             echo "✓ 已推送 libgit2.xcframework 到 foxterm/libgit2"
           else
             echo "→ libgit2 无变更，跳过"
+          fi
+
+      - name: Push Hermes to foxterm/hermes
+        if: success() && hashFiles('xcframeworks/hermes.xcframework') != ''
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          cd /tmp
+          rm -rf hermes
+          if ! git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/foxterm/hermes.git" hermes 2>/dev/null; then
+            echo "→ foxterm/hermes 仓库不存在，正在创建..."
+            GH_TOKEN="${GH_PAT}" gh repo create foxterm/hermes --public \
+              --description "hermes.xcframework for FoxTerm"
+            git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/foxterm/hermes.git" hermes
+          fi
+          cd hermes
+          rm -rf hermes.xcframework
+          cp -R ${GITHUB_WORKSPACE}/xcframeworks/hermes.xcframework .
+          if [ ! -f Package.swift ]; then
+            cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.10
+          import PackageDescription
+
+          let package = Package(
+              name: "hermes",
+              platforms: [
+                  .iOS(.v17),
+                  .macOS(.v14),
+              ],
+              products: [
+                  .library(name: "hermes", targets: ["hermes"]),
+              ],
+              targets: [
+                  .binaryTarget(
+                      name: "hermes",
+                      path: "hermes.xcframework"
+                  ),
+              ]
+          )
+          SWIFT
+            echo "→ 已生成 Package.swift"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hermes.xcframework Package.swift
+          if ! git diff --cached --quiet; then
+            git commit -m "build: update hermes.xcframework (${HERMES_VERSION_TAG})"
+            git push
+            echo "✓ 已推送 hermes.xcframework 到 foxterm/hermes"
+          else
+            echo "→ hermes 无变更，跳过"
           fi
 
       # ================================================================

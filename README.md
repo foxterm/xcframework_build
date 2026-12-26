@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文文档](README_CN.md)
 
-Automated compilation of OpenSSL / libssh / libvncserver / libssh2 / libgit2 / curl / llama.cpp into Apple platform XCFrameworks — with daily dependency version checks and auto-push to target repositories.
+Automated compilation of OpenSSL / libssh / libvncserver / libssh2 / libgit2 / curl / hermes / llama.cpp into Apple platform XCFrameworks — with daily dependency version checks and auto-push to target repositories.
 
 > This library is a dedicated core component for the [FoxTerm](https://foxterm.app/) app. Download it here: [https://foxterm.app/](https://foxterm.app/)
 
@@ -20,8 +20,8 @@ graph LR
     B --> C["🚀 Push to\nRepositories"]
 
     A -.->|APIs| A1["OpenSSL · GitLab · GitHub · curl.se"]
-    B -.->|Artifacts| B1["OpenSSL · CSSH · VNC · libssh2 · Curl · libgit2 · Llama"]
-    C -.->|Targets| C1["foxterm/OpenSSL · SSH · VNC · libssh2 · curl · libgit2 · Llama"]
+    B -.->|Artifacts| B1["OpenSSL · CSSH · VNC · libssh2 · Curl · libgit2 · Hermes · Llama"]
+    C -.->|Targets| C1["foxterm/OpenSSL · SSH · VNC · libssh2 · curl · libgit2 · hermes · Llama"]
 
     style A fill:#e8f5e9,stroke:#4caf50,color:#1b5e20
     style B fill:#e3f2fd,stroke:#2196f3,color:#0d47a1
@@ -38,6 +38,7 @@ graph LR
 | `curl.xcframework` | [curl/curl](https://github.com/curl/curl) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/curl](https://github.com/foxterm/curl) |
 | `libssh2.xcframework` | [libssh2/libssh2](https://github.com/libssh2/libssh2) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/libssh2](https://github.com/foxterm/libssh2) |
 | `libgit2.xcframework` | [libgit2/libgit2](https://github.com/libgit2/libgit2) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/libgit2](https://github.com/foxterm/libgit2) |
+| `hermes.xcframework` | [meta/hermes](https://github.com/meta/hermes) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/hermes](https://github.com/foxterm/hermes) |
 | `llama.xcframework` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/Llama](https://github.com/foxterm/Llama) |
 
 ## Core Features
@@ -67,6 +68,7 @@ Automatically checks for dependency updates daily at UTC 00:00:
 | llama.cpp | GitHub Latest Release | `api.github.com/repos/ggml-org/llama.cpp/releases/latest` |
 | libssh2 | GitHub Latest Release | `api.github.com/repos/libssh2/libssh2/releases/latest` |
 | libgit2 | GitHub Latest Release | `api.github.com/repos/libgit2/libgit2/releases/latest` |
+| Hermes | Commit SHA comparison | `api.github.com/repos/meta/hermes/commits/static_h` |
 
 When new versions are detected, automatically:
 1. Updates version numbers in build scripts
@@ -129,6 +131,11 @@ Build XCFrameworks Workflow
 │   ├─ Compile (4 architectures)
 │   └─ Package xcframework
 │
+├─▶ Build Hermes
+│   ├─ Build host hermesc
+│   ├─ Compile static hermesvm_a + JSI + Boost.Context + Node-API (4 architectures)
+│   └─ Package xcframework
+│
 ├─▶ Build Llama (llama.cpp)
 │   └─ Run official build-xcframework.sh (ios-sim ios-device macos) → llama.xcframework
 │
@@ -139,6 +146,7 @@ Build XCFrameworks Workflow
     ├─ foxterm/libssh2 ← libssh2.xcframework
     ├─ foxterm/curl ← curl.xcframework
     ├─ foxterm/libgit2 ← libgit2.xcframework
+    ├─ foxterm/hermes ← hermes.xcframework
     └─ foxterm/Llama ← llama.xcframework
 ```
 
@@ -173,6 +181,9 @@ gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_lib
 
 # libgit2 only (OpenSSL and libssh2 are built automatically if their caches are missing)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=libgit2
+
+# Hermes only
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=hermes
 
 # Llama only (standalone, no OpenSSL needed)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=llama
@@ -237,6 +248,13 @@ cd LibGit2
 bash build_xcframework.sh
 ```
 
+### Build Hermes
+
+```bash
+cd Hermes
+bash build_xcframework.sh
+```
+
 ### Build Llama (llama.cpp)
 
 Uses the official llama.cpp build script (no custom build script in this repo):
@@ -278,8 +296,12 @@ xcframework_build/
 ├── LibGit2/
 │   ├── build_xcframework.sh          # libgit2 build script
 │   └── xcframework_build/            # Build artifacts (gitignored)
+├── Hermes/
+│   ├── build_xcframework.sh          # Hermes build script
+│   └── xcframework_build/            # Build artifacts (gitignored)
 ├── vnc_master_hash.txt               # libvncserver master branch tracking
 ├── llama_version.txt                 # llama.cpp version tracking (CI-maintained)
+├── hermes_commit_hash.txt            # meta/hermes static_h commit tracking (CI-maintained)
 ├── README.md                         # English documentation
 └── README_CN.md                      # Chinese documentation
 ```
@@ -299,6 +321,7 @@ Build scripts support overriding default configuration via environment variables
 | `LIBSSH2_BUILD_DIR` | libssh2 artifacts path (for CI) | Script relative path |
 
 > Note: Llama version is tracked via `llama_version.txt` (updated by CI from llama.cpp GitHub Latest Release). No local version variable.
+> Hermes is pinned via `hermes_commit_hash.txt` (updated by CI from the `static_h` branch commit).
 
 Example:
 ```bash
@@ -322,11 +345,13 @@ update the `GH_PAT` secret. Used to push build artifacts to:
 - `foxterm/libssh2`
 - `foxterm/curl`
 - `foxterm/libgit2`
+- `foxterm/hermes`
 - `foxterm/Llama`
 
-The workflow auto-creates `foxterm/libssh2` and `foxterm/libgit2` when they are missing
-and generates their `Package.swift`; the PAT therefore also needs permission to create
-repositories (classic `repo` scope, or fine-grained `Administration: Read and write`).
+The workflow auto-creates `foxterm/libssh2`, `foxterm/libgit2` and `foxterm/hermes` when
+they are missing and generates their `Package.swift`; the PAT therefore also needs
+permission to create repositories (classic `repo` scope, or fine-grained
+`Administration: Read and write`).
 
 ## Technical Details
 
@@ -403,6 +428,18 @@ VNC build includes the following statically linked dependencies:
 - Consumers link `libgit2`, `libssh2`, `OpenSSL`, `z`, `-liconv` and `-framework GSS`
 - CI auto-creates `foxterm/libgit2` and generates its `Package.swift`
 
+### Hermes Build Approach
+
+`Hermes/build_xcframework.sh` builds static Hermes from a pinned `static_h` commit
+(tracked in `hermes_commit_hash.txt`):
+
+- Builds a host `hermesc` for bytecode generation
+- Builds static Hermes for four architectures with Intl and Node-API enabled
+- Merges `libhermesvm_a.a` + `libjsi.a` + `libboost_context.a` + `libhermesNapi.a` into `libhermes.a`
+- Outputs `hermes.xcframework` (library slices + Hermes/JSI/Node-API headers + `module.modulemap`); module name is `hermes`
+- Consumers link `hermes`, the C++ runtime (`-lc++`), `-framework Foundation` and `-framework CoreFoundation`
+- CI auto-creates `foxterm/hermes` and generates its `Package.swift`
+
 ### llama.cpp Build Approach
 
 The Llama build **runs the official llama.cpp [build-xcframework.sh](https://github.com/ggml-org/llama.cpp/blob/master/build-xcframework.sh) directly** (no custom build script):
@@ -428,6 +465,7 @@ Build scripts are licensed under the MIT License. Each dependency library follow
 - curl: [curl License](https://github.com/curl/curl/blob/master/COPYING)
 - libgit2: [GPL 2.0 with linking exception](https://github.com/libgit2/libgit2/blob/main/COPYING)
 - llama.cpp: [MIT](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)
+- Hermes: [MIT](https://github.com/meta/hermes/blob/main/LICENSE)
 - Brotli: [MIT](https://github.com/google/brotli/blob/master/LICENSE)
 - zstd: [BSD 3-Clause](https://github.com/facebook/zstd/blob/dev/LICENSE)
 - nghttp2: [MIT](https://github.com/nghttp2/nghttp2/blob/master/COPYING)

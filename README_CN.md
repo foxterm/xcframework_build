@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文文档](README_CN.md)
 
-自动化编译 OpenSSL / libssh / libvncserver / libssh2 / libgit2 / curl / llama.cpp 为 Apple 平台 XCFramework — 每日自动检测依赖版本更新并推送到目标仓库。
+自动化编译 OpenSSL / libssh / libvncserver / libssh2 / libgit2 / curl / hermes / llama.cpp 为 Apple 平台 XCFramework — 每日自动检测依赖版本更新并推送到目标仓库。
 
 > 本库为 [FoxTerm](https://foxterm.app/) APP 专用核心组件，欢迎下载使用：[https://foxterm.app/](https://foxterm.app/)
 
@@ -20,8 +20,8 @@ graph LR
     B --> C["🚀 推送到\n目标仓库"]
 
     A -.->|API| A1["OpenSSL · GitLab · GitHub · curl.se"]
-    B -.->|产物| B1["OpenSSL · CSSH · VNC · libssh2 · Curl · libgit2 · Llama"]
-    C -.->|目标| C1["foxterm/OpenSSL · SSH · VNC · libssh2 · curl · libgit2 · Llama"]
+    B -.->|产物| B1["OpenSSL · CSSH · VNC · libssh2 · Curl · libgit2 · Hermes · Llama"]
+    C -.->|目标| C1["foxterm/OpenSSL · SSH · VNC · libssh2 · curl · libgit2 · hermes · Llama"]
 
     style A fill:#e8f5e9,stroke:#4caf50,color:#1b5e20
     style B fill:#e3f2fd,stroke:#2196f3,color:#0d47a1
@@ -37,6 +37,7 @@ graph LR
 | `curl.xcframework` | [curl/curl](https://github.com/curl/curl) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/curl](https://github.com/foxterm/curl) |
 | `libssh2.xcframework` | [libssh2/libssh2](https://github.com/libssh2/libssh2) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/libssh2](https://github.com/foxterm/libssh2) |
 | `libgit2.xcframework` | [libgit2/libgit2](https://github.com/libgit2/libgit2) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/libgit2](https://github.com/foxterm/libgit2) |
+| `hermes.xcframework` | [meta/hermes](https://github.com/meta/hermes) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/hermes](https://github.com/foxterm/hermes) |
 | `llama.xcframework` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | macOS arm64/x86_64, iOS arm64, Simulator arm64 | [foxterm/Llama](https://github.com/foxterm/Llama) |
 
 ## 核心特性
@@ -66,6 +67,7 @@ OpenSSL 编译采用激进的裁剪策略，仅保留 FoxTerm 实际使用的 AP
 | llama.cpp | GitHub Latest Release | `api.github.com/repos/ggml-org/llama.cpp/releases/latest` |
 | libssh2 | GitHub Latest Release | `api.github.com/repos/libssh2/libssh2/releases/latest` |
 | libgit2 | GitHub Latest Release | `api.github.com/repos/libgit2/libgit2/releases/latest` |
+| Hermes | Commit SHA 对比 | `api.github.com/repos/meta/hermes/commits/static_h` |
 
 发现新版本时自动：
 1. 更新构建脚本中的版本号
@@ -128,6 +130,11 @@ graph TD
 │   ├─ 编译 (4 个架构)
 │   └─ 打包 xcframework
 │
+├─▶ 构建 Hermes
+│   ├─ 构建宿主 hermesc
+│   ├─ 静态编译 hermesvm_a + JSI + Boost.Context + Node-API (4 个架构)
+│   └─ 打包 xcframework
+│
 ├─▶ 构建 Llama (llama.cpp)
 │   └─ 直接运行官方 build-xcframework.sh (ios-sim ios-device macos) → llama.xcframework
 │
@@ -138,6 +145,7 @@ graph TD
     ├─ foxterm/libssh2 ← libssh2.xcframework
     ├─ foxterm/curl ← curl.xcframework
     ├─ foxterm/libgit2 ← libgit2.xcframework
+    ├─ foxterm/hermes ← hermes.xcframework
     └─ foxterm/Llama ← llama.xcframework
 ```
 
@@ -172,6 +180,9 @@ gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_lib
 
 # 仅 libgit2 (OpenSSL / libssh2 缓存缺失时会自动构建)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=libgit2
+
+# 仅 Hermes
+gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=hermes
 
 # 仅 Llama (独立构建，无需 OpenSSL)
 gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_libs=llama
@@ -236,6 +247,13 @@ cd LibGit2
 bash build_xcframework.sh
 ```
 
+### 编译 Hermes
+
+```bash
+cd Hermes
+bash build_xcframework.sh
+```
+
 ### 编译 Llama (llama.cpp)
 
 本仓库不维护 llama.cpp 构建脚本，**直接使用官方 build-xcframework.sh**：
@@ -277,8 +295,12 @@ xcframework_build/
 ├── LibGit2/
 │   ├── build_xcframework.sh          # libgit2 构建脚本
 │   └── xcframework_build/            # 构建产物 (gitignored)
+├── Hermes/
+│   ├── build_xcframework.sh          # Hermes 构建脚本
+│   └── xcframework_build/            # 构建产物 (gitignored)
 ├── vnc_master_hash.txt               # libvncserver master 分支追踪
 ├── llama_version.txt                 # llama.cpp 版本追踪 (CI 维护)
+├── hermes_commit_hash.txt            # meta/hermes static_h commit 追踪 (CI 维护)
 ├── README.md                         # 英文文档
 └── README_CN.md                      # 中文文档
 ```
@@ -298,6 +320,7 @@ xcframework_build/
 | `LIBSSH2_BUILD_DIR` | libssh2 产物路径 (CI 用) | 脚本相对路径 |
 
 > 注：Llama 版本通过 `llama_version.txt` 追踪（CI 从 llama.cpp GitHub Latest Release 自动更新），无本地版本变量。
+> Hermes 通过 `hermes_commit_hash.txt` 固定到 `static_h` 分支的 commit（CI 自动更新）。
 
 示例：
 ```bash
@@ -320,9 +343,10 @@ PAT 需要 classic token 的 `repo` 权限，或 fine-grained token 对以下仓
 - `foxterm/libssh2`
 - `foxterm/curl`
 - `foxterm/libgit2`
+- `foxterm/hermes`
 - `foxterm/Llama`
 
-工作流会在 `foxterm/libssh2` 和 `foxterm/libgit2` 不存在时自动创建仓库并生成 `Package.swift`，
+工作流会在 `foxterm/libssh2`、`foxterm/libgit2` 和 `foxterm/hermes` 不存在时自动创建仓库并生成 `Package.swift`，
 因此 PAT 也需要创建仓库的权限（classic `repo` 权限，或 fine-grained 的 `Administration: Read and write`）。
 
 ## 技术细节
@@ -400,6 +424,18 @@ VNC 构建包含以下静态链接的依赖：
 - 使用方需链接 `libgit2`、`libssh2`、`OpenSSL`、`z`、`-liconv` 和 `-framework GSS`
 - CI 会自动创建 `foxterm/libgit2` 并生成 `Package.swift`
 
+### Hermes 构建方式
+
+`Hermes/build_xcframework.sh` 从固定的 `static_h` commit 构建静态 Hermes
+（commit 记录在 `hermes_commit_hash.txt`）：
+
+- 先构建宿主机 `hermesc`，用于生成字节码
+- 四个架构静态编译，开启 Intl 与 Node-API
+- 合并 `libhermesvm_a.a` + `libjsi.a` + `libboost_context.a` + `libhermesNapi.a` 为 `libhermes.a`
+- 输出 `hermes.xcframework` (静态库切片 + Hermes/JSI/Node-API 头文件 + `module.modulemap`)；模块名为 `hermes`
+- 使用方需链接 `hermes`、C++ 运行库 (`-lc++`)、`-framework Foundation` 和 `-framework CoreFoundation`
+- CI 会自动创建 `foxterm/hermes` 并生成 `Package.swift`
+
 ### llama.cpp 构建方式
 
 Llama 构建**直接运行官方 [build-xcframework.sh](https://github.com/ggml-org/llama.cpp/blob/master/build-xcframework.sh)**（本仓库不维护自定义构建脚本）：
@@ -425,6 +461,7 @@ Llama 构建**直接运行官方 [build-xcframework.sh](https://github.com/ggml-
 - curl: [curl License](https://github.com/curl/curl/blob/master/COPYING)
 - libgit2: [GPL 2.0 with linking exception](https://github.com/libgit2/libgit2/blob/main/COPYING)
 - llama.cpp: [MIT](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)
+- Hermes: [MIT](https://github.com/meta/hermes/blob/main/LICENSE)
 - Brotli: [MIT](https://github.com/google/brotli/blob/master/LICENSE)
 - zstd: [BSD 3-Clause](https://github.com/facebook/zstd/blob/dev/LICENSE)
 - nghttp2: [MIT](https://github.com/nghttp2/nghttp2/blob/master/COPYING)

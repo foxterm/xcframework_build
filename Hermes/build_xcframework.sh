@@ -1,0 +1,192 @@
+#!/bin/bash
+
+set -e
+
+# ================= 配置区 =================
+HERMES_REPO_URL="https://github.com/meta/hermes"
+HERMES_DEFAULT_BRANCH="static_h"
+MACOS_TARGET="14.0"
+IOS_TARGET="17.0"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORK_DIR="${SCRIPT_DIR}/xcframework_build"
+SOURCE_DIR="${WORK_DIR}/sources"
+BUILD_DIR="${WORK_DIR}/build"
+OUTPUT_DIR="${SCRIPT_DIR}/xcframework"
+HERMES_COMMIT_FILE="${SCRIPT_DIR}/../hermes_commit_hash.txt"
+
+mkdir -p "${SOURCE_DIR}" "${BUILD_DIR}" "${OUTPUT_DIR}"
+
+# 依赖检查
+FOR_CMDS="cmake ninja python3 curl tar xcodebuild lipo libtool"
+for cmd in $FOR_CMDS; do
+    if ! command -v $cmd &> /dev/null; then
+        echo "Error: $cmd 未安装，请先安装"
+        exit 1
+    fi
+done
+
+# 固定到仓库根目录的 commit；文件缺失时回退到默认分支
+HERMES_REF=""
+if [ -f "${HERMES_COMMIT_FILE}" ]; then
+    HERMES_REF="$(tr -d '[:space:]' < "${HERMES_COMMIT_FILE}")"
+fi
+if [ -z "${HERMES_REF}" ]; then
+    HERMES_REF="${HERMES_DEFAULT_BRANCH}"
+fi
+echo "Hermes ref: ${HERMES_REF}"
+
+# ================= 1. 源码下载 =================
+echo "==> [1/4] 下载 Hermes 源码..."
+
+SOURCE_ARCHIVE="${SOURCE_DIR}/hermes-${HERMES_REF}.tar.gz"
+SOURCE_TREE="${SOURCE_DIR}/hermes-${HERMES_REF}"
+
+if [ ! -d "${SOURCE_TREE}" ]; then
+    if [ ! -f "${SOURCE_ARCHIVE}" ]; then
+        echo "正在下载 Hermes (${HERMES_REF})..."
+        curl -fL "${HERMES_REPO_URL}/archive/${HERMES_REF}.tar.gz" -o "${SOURCE_ARCHIVE}"
+    fi
+    rm -rf "${SOURCE_TREE}"
+    mkdir -p "${SOURCE_TREE}"
+    tar -xzf "${SOURCE_ARCHIVE}" -C "${SOURCE_TREE}" --strip-components=1
+fi
+
+HERMES_RELEASE_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
+    "${SOURCE_TREE}/npm/hermes-compiler/package.json" 2>/dev/null || echo "1.0.0")"
+echo "Hermes release version: ${HERMES_RELEASE_VERSION}"
+
+# ================= 2. 构建宿主 hermesc =================
+HOST_BUILD_DIR="${BUILD_DIR}/host_hermesc_${HERMES_REF}"
+
+if [ ! -x "${HOST_BUILD_DIR}/bin/hermesc" ] || [ ! -f "${HOST_BUILD_DIR}/ImportHostCompilers.cmake" ]; then
+    echo "==> [2/4] 构建宿主 hermesc..."
+    rm -rf "${HOST_BUILD_DIR}"
+    mkdir -p "${HOST_BUILD_DIR}"
+    cmake -S "${SOURCE_TREE}" -B "${HOST_BUILD_DIR}" -G Ninja \
+        -DCMAKE_BUILD_TYPE=MinSizeRel \
+        -DJSI_DIR="${SOURCE_TREE}/API/jsi"
+    cmake --build "${HOST_BUILD_DIR}" --target hermesc -j"$(sysctl -n hw.logicalcpu_max)"
+else
+    echo "==> [2/4] 复用已构建的宿主 hermesc"
+fi
+
+# ================= 3. 编译各架构静态 Hermes =================
+compile_hermes_single_arch() {
+    local target_id=$1
+    local arch=$2
+    local platform=$3
+    local deployment_target=$4
+
+    local bdir="${BUILD_DIR}/hermes_${target_id}"
+    local target_out="${BUILD_DIR}/packaged_${target_id}"
+
+    rm -rf "${bdir}" "${target_out}"
+    mkdir -p "${bdir}" "${target_out}"
+
+    echo "---> 编译 Hermes [Release] [${target_id}]..."
+
+    cmake -S "${SOURCE_TREE}" -B "${bdir}" -G Ninja \
+        -DCMAKE_BUILD_TYPE=MinSizeRel \
+        -DHERMES_APPLE_TARGET_PLATFORM:STRING="${platform}" \
+        -DCMAKE_OSX_ARCHITECTURES:STRING="${arch}" \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET:STRING="${deployment_target}" \
+        -DHERMES_ENABLE_DEBUGGER:BOOLEAN=false \
+        -DHERMES_ENABLE_INTL:BOOLEAN=true \
+        -DHERMES_ENABLE_NAPI:BOOLEAN=true \
+        -DHERMES_ENABLE_LIBFUZZER:BOOLEAN=false \
+        -DHERMES_ENABLE_FUZZILLI:BOOLEAN=false \
+        -DHERMES_ENABLE_TEST_SUITE:BOOLEAN=false \
+        -DHERMES_ENABLE_BITCODE:BOOLEAN=false \
+        -DHERMES_BUILD_APPLE_FRAMEWORK:BOOLEAN=false \
+        -DHERMES_BUILD_SHARED_JSI:BOOLEAN=false \
+        -DIMPORT_HOST_COMPILERS:PATH="${HOST_BUILD_DIR}/ImportHostCompilers.cmake" \
+        -DJSI_DIR="${SOURCE_TREE}/API/jsi" \
+        -DHERMES_RELEASE_VERSION:STRING="${HERMES_RELEASE_VERSION}"
+
+    cmake --build "${bdir}" \
+        --target hermesvm_a jsi boost_context hermesNapi \
+        -j"$(sysctl -n hw.logicalcpu_max)"
+
+    local boost_context_lib
+    boost_context_lib="$(find "${bdir}/external/boost" \
+        -path '*/libs/context/libboost_context.a' -print -quit)"
+    if [ -z "${boost_context_lib}" ] || [ ! -f "${boost_context_lib}" ]; then
+        echo "Error: 找不到 boost_context 静态库"
+        exit 1
+    fi
+
+    # 合并引擎 / JSI / Boost.Context / Node-API，对外只暴露一个静态库
+    libtool -static -o "${target_out}/libhermes.a" \
+        "${bdir}/lib/libhermesvm_a.a" \
+        "${bdir}/jsi/libjsi.a" \
+        "${boost_context_lib}" \
+        "${bdir}/API/napi/libhermesNapi.a"
+}
+
+echo "==> [3/4] 编译各架构 Hermes..."
+compile_hermes_single_arch "macos-arm64" "arm64" "macosx" "${MACOS_TARGET}"
+compile_hermes_single_arch "macos-x86_64" "x86_64" "macosx" "${MACOS_TARGET}"
+compile_hermes_single_arch "ios-arm64" "arm64" "iphoneos" "${IOS_TARGET}"
+compile_hermes_single_arch "ios-sim-arm64" "arm64" "iphonesimulator" "${IOS_TARGET}"
+
+# ================= 4. 打包生成 hermes.xcframework =================
+echo "==> [4/4] 打包生成 hermes.xcframework..."
+
+mkdir -p "${BUILD_DIR}/packaged_macos" \
+         "${BUILD_DIR}/packaged_ios" \
+         "${BUILD_DIR}/packaged_ios-simulator"
+
+lipo -create \
+    "${BUILD_DIR}/packaged_macos-arm64/libhermes.a" \
+    "${BUILD_DIR}/packaged_macos-x86_64/libhermes.a" \
+    -output "${BUILD_DIR}/packaged_macos/libhermes.a"
+
+cp "${BUILD_DIR}/packaged_ios-arm64/libhermes.a" \
+   "${BUILD_DIR}/packaged_ios/libhermes.a"
+cp "${BUILD_DIR}/packaged_ios-sim-arm64/libhermes.a" \
+   "${BUILD_DIR}/packaged_ios-simulator/libhermes.a"
+
+prepare_headers() {
+    local platform_name=$1
+    local target_headers_dir="${BUILD_DIR}/Headers_${platform_name}"
+
+    rm -rf "${target_headers_dir}"
+    mkdir -p "${target_headers_dir}/hermes/Public" \
+             "${target_headers_dir}/hermes/cdp" \
+             "${target_headers_dir}/hermes/napi" \
+             "${target_headers_dir}/jsi"
+
+    # Hermes C++ API + JSI 头文件
+    cp "${SOURCE_TREE}/public/hermes/Public/"*.h "${target_headers_dir}/hermes/Public/"
+    cp "${SOURCE_TREE}/API/hermes/"*.h "${target_headers_dir}/hermes/"
+    cp "${SOURCE_TREE}/API/hermes/cdp/"*.h "${target_headers_dir}/hermes/cdp/"
+    cp "${SOURCE_TREE}/include/hermes/napi/"*.h "${target_headers_dir}/hermes/napi/"
+    cp "${SOURCE_TREE}/API/jsi/jsi/"*.h "${target_headers_dir}/jsi/"
+
+    cat << 'EOF' > "${target_headers_dir}/module.modulemap"
+module hermes {
+    umbrella header "hermes/hermes.h"
+    export *
+    requires cplusplus
+}
+EOF
+}
+
+prepare_headers "macos"
+prepare_headers "ios"
+prepare_headers "ios-simulator"
+
+rm -rf "${OUTPUT_DIR}/hermes.xcframework"
+
+xcodebuild -create-xcframework \
+    -library "${BUILD_DIR}/packaged_macos/libhermes.a" -headers "${BUILD_DIR}/Headers_macos" \
+    -library "${BUILD_DIR}/packaged_ios/libhermes.a" -headers "${BUILD_DIR}/Headers_ios" \
+    -library "${BUILD_DIR}/packaged_ios-simulator/libhermes.a" -headers "${BUILD_DIR}/Headers_ios-simulator" \
+    -output "${OUTPUT_DIR}/hermes.xcframework"
+
+echo "=========================================="
+echo "完成！已成功构建 Release 版 hermes.xcframework"
+echo "Hermes ref: ${HERMES_REF}"
+echo "输出文件: ${OUTPUT_DIR}/hermes.xcframework"
+echo "=========================================="

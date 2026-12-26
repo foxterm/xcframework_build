@@ -15,5 +15,7 @@ LibSSH2/xcframework/
 LibSSH2/xcframework_build/
 LibGit2/xcframework/
 LibGit2/xcframework_build/
+Hermes/xcframework/
+Hermes/xcframework_build/
 Llama/
 build_log.txt

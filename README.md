@@ -162,7 +162,7 @@ gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_lib
 
 ```bash
 # macOS
-brew install cmake ninja libtool autoconf automake nasm
+brew install cmake ninja libtool autoconf automake nasm pkg-config
 
 # Xcode Command Line Tools
 xcode-select --install
@@ -297,7 +297,10 @@ update the `GH_PAT` secret. Used to push build artifacts to:
 - ARIA, Camellia, CAST, IDEA, RC2, RC5, SEED, SM2, SM3, SM4, Whirlpool, BLAKE2, RMD160, MD4
 
 **Disabled Features:**
-- Compression, OCB, CT, PSK, SRP, SRTP, Scrypt, TS, CMS, GOST, KTLS, FIPS
+- Compression, OCB, CT, PSK, SRP, SRTP, Scrypt, TS, CMS, GOST, KTLS, FIPS, SCTP
+
+**Enabled for curl:**
+- QUIC (HTTP/3) and ECH; `dgram` is kept enabled and SCTP is disabled explicitly
 
 **Disabled Modules:**
 - Engine, Dynamic modules, Filenames tracking, Async operations
@@ -316,11 +319,13 @@ VNC build includes the following statically linked dependencies:
 `Curl/build_xcframework.sh` is adapted from [greatfire/curl-apple](https://github.com/greatfire/curl-apple/blob/main/build-apple.sh):
 
 - Downloads the official `curl-<version>.tar.gz` release
+- Builds optional dependencies statically per architecture: Brotli, zstd, nghttp2 (HTTP/2), nghttp3 + ngtcp2 (HTTP/3 over the OpenSSL QUIC API), libidn2 (IDN, with its bundled libunistring), libpsl (PSL), libssh2 (SCP/SFTP)
 - Configures a static libcurl per architecture with `--with-openssl`, reusing the per-target OpenSSL artifacts from `OpenSSL/openssl_xcframework_build`
-- Disables optional external dependencies (PSL, IDN2, nghttp2/nghttp3/ngtcp2, Brotli, zstd, GSS-API, LDAP) for a predictable, self-contained build
-- Outputs `curl.xcframework` (library slices + `curl/` headers + `module.modulemap`); OpenSSL is **not** bundled, so consumers link `foxterm/OpenSSL` (no duplicate OpenSSL symbols)
-- Optional zlib support uses the system zlib from the Apple SDK
-- Consumers link `curl`, `OpenSSL`, `z`, and (macOS slice) `CoreFoundation` / `CoreServices` / `SystemConfiguration`
+- Enables HTTP/2, HTTP/3, WebSockets, ECH, HTTPS RR, proxy-HTTP3, SSL session export, HTTP Message Signatures (some are experimental), and the Apple GSS Framework (Kerberos/SPNEGO)
+- Merges all optional static dependencies into `libcurl.a`, so consumers still only link curl, OpenSSL and the system zlib
+- Outputs `curl.xcframework` (library slices + `curl/` headers + `module.modulemap`); OpenSSL is **not** bundled
+- Consumers link `curl`, `OpenSSL`, `z`, `-liconv`, and `-framework GSS`; the macOS slice also requires `CoreFoundation` / `CoreServices` / `SystemConfiguration`
+- LDAP/LDAPS, libgsasl and c-ares are not built (the built-in threaded resolver is used); libpsl uses its built-in PSL data without runtime IDNA conversion; Apple SecTrust/AppleIDN are not enabled (OpenSSL verification and libidn2 are used)
 
 ### llama.cpp Build Approach
 
@@ -346,3 +351,10 @@ Build scripts are licensed under the MIT License. Each dependency library follow
 - libvncserver: [GPL 2.0](https://github.com/LibVNC/libvncserver/blob/master/COPYING)
 - curl: [curl License](https://github.com/curl/curl/blob/master/COPYING)
 - llama.cpp: [MIT](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)
+- Brotli: [MIT](https://github.com/google/brotli/blob/master/LICENSE)
+- zstd: [BSD 3-Clause](https://github.com/facebook/zstd/blob/dev/LICENSE)
+- nghttp2: [MIT](https://github.com/nghttp2/nghttp2/blob/master/COPYING)
+- nghttp3 / ngtcp2: [MIT](https://github.com/ngtcp2/ngtcp2/blob/main/COPYING)
+- libidn2 / libunistring: [LGPL 3.0](https://gitlab.com/libidn/libidn2/-/blob/master/COPYING.LESSER)
+- libpsl: [MIT](https://github.com/rockdaboot/libpsl/blob/master/COPYING)
+- libssh2: [BSD 3-Clause](https://github.com/libssh2/libssh2/blob/master/COPYING)

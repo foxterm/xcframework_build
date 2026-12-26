@@ -46,7 +46,7 @@ jobs:
           echo "GH_PAT OK: valid and has push access to all target repos"
 
       - name: Install build dependencies
-        run: brew install cmake ninja libtool autoconf automake nasm
+        run: brew install cmake ninja libtool autoconf automake nasm pkg-config
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -65,7 +65,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: OpenSSL/openssl_xcframework_build/
-          key: openssl-${{ env.OPENSSL_VERSION_TAG }}-macos15
+          key: openssl-${{ env.OPENSSL_VERSION_TAG }}-macos15-${{ hashFiles('OpenSSL/build_xcframework.sh') }}
 
       - name: Cache OpenSSL sources
         uses: actions/cache@v6
@@ -155,8 +155,10 @@ jobs:
         if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'curl')
         uses: actions/cache@v6
         with:
-          path: Curl/xcframework_build/sources/
-          key: curl-sources-${{ env.CURL_VERSION_TAG }}
+          path: |
+            Curl/xcframework_build/sources/
+            Curl/xcframework_build/deps/
+          key: curl-sources-${{ env.CURL_VERSION_TAG }}-${{ hashFiles('Curl/build_xcframework.sh', 'OpenSSL/build_xcframework.sh') }}
 
       - name: Build curl (libcurl)
         if: inputs.build_libs == 'all' || contains(inputs.build_libs, 'curl')

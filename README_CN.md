@@ -161,7 +161,7 @@ gh workflow run build-xcframeworks.yml -R foxterm/xcframework_build -f build_lib
 
 ```bash
 # macOS
-brew install cmake ninja libtool autoconf automake nasm
+brew install cmake ninja libtool autoconf automake nasm pkg-config
 
 # Xcode 命令行工具
 xcode-select --install
@@ -295,7 +295,10 @@ PAT 需要 classic token 的 `repo` 权限，或 fine-grained token 对以下仓
 - ARIA, Camellia, CAST, IDEA, RC2, RC5, SEED, SM2, SM3, SM4, Whirlpool, BLAKE2, RMD160, MD4
 
 **禁用的功能:**
-- Compression, OCB, CT, PSK, SRP, SRTP, Scrypt, TS, CMS, GOST, KTLS, FIPS
+- Compression, OCB, CT, PSK, SRP, SRTP, Scrypt, TS, CMS, GOST, KTLS, FIPS, SCTP
+
+**为 curl 开启:**
+- QUIC (HTTP/3) 与 ECH；保留 `dgram`，显式禁用 SCTP
 
 **禁用的模块:**
 - Engine, Dynamic modules, Filenames tracking, Async operations
@@ -314,11 +317,13 @@ VNC 构建包含以下静态链接的依赖：
 `Curl/build_xcframework.sh` 改自 [greatfire/curl-apple](https://github.com/greatfire/curl-apple/blob/main/build-apple.sh)：
 
 - 下载 curl 官方发布包 `curl-<version>.tar.gz`
+- 每个架构静态编译可选依赖：Brotli、zstd、nghttp2 (HTTP/2)、nghttp3 + ngtcp2 (HTTP/3，使用 OpenSSL QUIC API)、libidn2 (IDN，使用其自带的 libunistring)、libpsl (PSL)、libssh2 (SCP/SFTP)
 - 每个架构以 `--with-openssl` 静态编译 libcurl，复用 `OpenSSL/openssl_xcframework_build` 中按架构的 OpenSSL 产物
-- 关闭 PSL、IDN2、nghttp2/nghttp3/ngtcp2、Brotli、zstd、GSS-API、LDAP 等可选外部依赖，保证构建结果稳定可控
-- 输出 `curl.xcframework` (静态库切片 + `curl/` 头文件 + `module.modulemap`)；**不内嵌 OpenSSL**，使用方链接 `foxterm/OpenSSL` 即可，避免 OpenSSL 符号重复
-- 可选的 zlib 支持使用 Apple SDK 自带的系统 zlib
-- 使用方需链接 `curl`、`OpenSSL`、`z`，macOS 切片还需 `CoreFoundation` / `CoreServices` / `SystemConfiguration`
+- 开启 HTTP/2、HTTP/3、WebSockets、ECH、HTTPS RR、proxy-HTTP3、SSL 会话导出、HTTP Message Signatures（部分为实验特性），以及 Apple GSS Framework (Kerberos/SPNEGO)
+- 所有可选静态依赖都会合并进 `libcurl.a`，使用方仍然只需链接 curl、OpenSSL 和系统 zlib
+- 输出 `curl.xcframework` (静态库切片 + `curl/` 头文件 + `module.modulemap`)；**不内嵌 OpenSSL**
+- 使用方需链接 `curl`、`OpenSSL`、`z`、`-liconv` 和 `-framework GSS`；macOS 切片还需 `CoreFoundation` / `CoreServices` / `SystemConfiguration`
+- 未构建 LDAP/LDAPS、libgsasl 和 c-ares（DNS 使用内置 threaded resolver）；libpsl 使用内置 PSL 数据，未启用 runtime IDNA 转换；未启用 Apple SecTrust/AppleIDN（分别使用 OpenSSL 验证与 libidn2）
 
 ### llama.cpp 构建方式
 
@@ -344,3 +349,10 @@ Llama 构建**直接运行官方 [build-xcframework.sh](https://github.com/ggml-
 - libvncserver: [GPL 2.0](https://github.com/LibVNC/libvncserver/blob/master/COPYING)
 - curl: [curl License](https://github.com/curl/curl/blob/master/COPYING)
 - llama.cpp: [MIT](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)
+- Brotli: [MIT](https://github.com/google/brotli/blob/master/LICENSE)
+- zstd: [BSD 3-Clause](https://github.com/facebook/zstd/blob/dev/LICENSE)
+- nghttp2: [MIT](https://github.com/nghttp2/nghttp2/blob/master/COPYING)
+- nghttp3 / ngtcp2: [MIT](https://github.com/ngtcp2/ngtcp2/blob/main/COPYING)
+- libidn2 / libunistring: [LGPL 3.0](https://gitlab.com/libidn/libidn2/-/blob/master/COPYING.LESSER)
+- libpsl: [MIT](https://github.com/rockdaboot/libpsl/blob/master/COPYING)
+- libssh2: [BSD 3-Clause](https://github.com/libssh2/libssh2/blob/master/COPYING)

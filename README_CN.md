@@ -435,6 +435,8 @@ VNC 构建包含以下静态链接的依赖：
 - 先构建宿主机 `hermesc`，用于生成字节码
 - 四个架构以 Release 静态编译，开启 Node-API
 - 使用 FoxTerm/UChat 的 Release 编译参数：关闭 debugger、内存采样、Intl、测试套件、fuzzer 和 dSYM
+- 默认开启 ES6 block scoping 与 TDZ 检查（`ES6BlockScoping` / `EnableTDZ`）；Hermes 上游默认关闭
+- 附带 Hermes 内部头文件、LLVH/LLVH-C 以及生成的配置头文件，可直接 include `hermes/SynthTrace.h`、`llvh/Support/MemoryBuffer.h` 等
 - 合并 `libhermesvm_a.a` + `libjsi.a` + `libboost_context.a` + `libhermesNapi.a` 为 `libhermes.a`
 - 输出 `hermes.xcframework` (静态库切片 + Hermes/JSI/Node-API 头文件 + `module.modulemap`)；模块名为 `hermes`
 - 使用方需链接 `hermes`、C++ 运行库 (`-lc++`) 和 `-framework CoreFoundation`（Intl 已关闭，不再需要 Foundation）

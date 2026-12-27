@@ -15,6 +15,7 @@ BUILD_DIR="${WORK_DIR}/build"
 OUTPUT_DIR="${SCRIPT_DIR}/xcframework"
 HERMES_COMMIT_FILE="${SCRIPT_DIR}/../hermes_commit_hash.txt"
 BUILD_JOBS="${BUILD_JOBS:-$(sysctl -n hw.logicalcpu_max)}"
+ES6_PATCH_VERSION="es6-defaults-v1"
 
 # 对齐 FoxTerm/UChat build-hermes-apple.sh 的 Release 编译参数
 COMMON_FLAGS=(
@@ -76,10 +77,82 @@ HERMES_RELEASE_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.
     "${SOURCE_TREE}/npm/hermes-compiler/package.json" 2>/dev/null || echo "1.0.0")"
 echo "Hermes release version: ${HERMES_RELEASE_VERSION}"
 
+# Hermes 上游默认关闭 ES6 block scoping 和 TDZ；这里在源码层打开默认值。
+echo "==> [1.5/4] 启用 Hermes ES6 默认行为（block scoping + TDZ）..."
+python3 - "${SOURCE_TREE}" <<'PY'
+import os
+import sys
+
+root = sys.argv[1]
+replacements = {
+    "public/hermes/Public/RuntimeConfig.h": [
+        (
+            "F(constexpr, bool, ES6BlockScoping, false)",
+            "F(constexpr, bool, ES6BlockScoping, true)",
+        ),
+        (
+            "F(constexpr, bool, EnableTDZ, false)",
+            "F(constexpr, bool, EnableTDZ, true)",
+        ),
+    ],
+    "API/hermes/CompileJS.h": [
+        (
+            "bool enableES6BlockScoping{false};",
+            "bool enableES6BlockScoping{true};",
+        ),
+    ],
+    "include/hermes/BCGen/HBC/HBC.h": [
+        (
+            "bool enableES6BlockScoping{false};",
+            "bool enableES6BlockScoping{true};",
+        ),
+        ("bool enableTDZ{false};", "bool enableTDZ{true};"),
+    ],
+    "include/hermes/Utils/CompilerRuntimeFlags.h": [
+        (
+            '''llvh::cl::opt<bool> ES6BlockScoping{\n      "Xes6-block-scoping",\n      llvh::cl::init(false),''',
+            '''llvh::cl::opt<bool> ES6BlockScoping{\n      "Xes6-block-scoping",\n      llvh::cl::init(true),''',
+        ),
+    ],
+    "include/hermes/AST/Context.h": [
+        ("bool enableTDZ{false};", "bool enableTDZ{true};"),
+    ],
+    "lib/CompilerDriver/CompilerDriver.cpp": [
+        (
+            '''opt<bool> EnableTDZ(\n    "Xenable-tdz",\n    init(false),''',
+            '''opt<bool> EnableTDZ(\n    "Xenable-tdz",\n    init(true),''',
+        ),
+    ],
+    "tools/shermes/shermes.cpp": [
+        (
+            '''cl::opt<bool> EnableTDZ(\n    "Xenable-tdz",\n    cl::init(false),''',
+            '''cl::opt<bool> EnableTDZ(\n    "Xenable-tdz",\n    cl::init(true),''',
+        ),
+    ],
+}
+
+for relative_path, pairs in replacements.items():
+    path = os.path.join(root, relative_path)
+    with open(path, "r", encoding="utf-8") as handle:
+        text = handle.read()
+    for old, new in pairs:
+        if old in text:
+            text = text.replace(old, new, 1)
+        elif new not in text:
+            raise SystemExit(
+                f"ES6 defaults patch failed for {relative_path}: missing {old!r}"
+            )
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+print("ES6 block scoping and TDZ defaults enabled")
+PY
+
 # ================= 2. 构建宿主 hermesc =================
 HOST_BUILD_DIR="${BUILD_DIR}/host_hermesc_${HERMES_REF}"
 HOST_FLAGS_STAMP="$(printf '%s\n' "${COMMON_FLAGS[@]}" "-DHERMES_ENABLE_TOOLS=ON" \
-    "-DJSI_DIR=${SOURCE_TREE}/API/jsi" | shasum -a 256 | awk '{print $1}')"
+    "-DJSI_DIR=${SOURCE_TREE}/API/jsi" "-DHERMES_ES6_PATCH=${ES6_PATCH_VERSION}" \
+    | shasum -a 256 | awk '{print $1}')"
 
 if [ ! -x "${HOST_BUILD_DIR}/bin/hermesc" ] \
     || [ ! -f "${HOST_BUILD_DIR}/ImportHostCompilers.cmake" ] \

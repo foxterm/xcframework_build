@@ -439,6 +439,8 @@ VNC build includes the following statically linked dependencies:
 - Builds a host `hermesc` for bytecode generation
 - Builds static Hermes for four architectures in Release mode with Node-API enabled
 - Uses the FoxTerm/UChat release flags: debugger, memory instrumentation, Intl, test suite, fuzzers and dSYM disabled
+- Enables ES6 block scoping and TDZ checks by default (`ES6BlockScoping` / `EnableTDZ`); upstream Hermes defaults both off
+- Ships Hermes internal headers plus LLVH/LLVH-C and generated config headers, so `hermes/SynthTrace.h`, `llvh/Support/MemoryBuffer.h`, etc. can be included directly
 - Merges `libhermesvm_a.a` + `libjsi.a` + `libboost_context.a` + `libhermesNapi.a` into `libhermes.a`
 - Outputs `hermes.xcframework` (library slices + Hermes/JSI/Node-API headers + `module.modulemap`); module name is `hermes`
 - Consumers link `hermes`, the C++ runtime (`-lc++`) and `-framework CoreFoundation` (Intl is disabled, so Foundation is not required)

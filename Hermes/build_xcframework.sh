@@ -175,34 +175,45 @@ cp "${BUILD_DIR}/packaged_ios-sim-arm64/libhermes.a" \
 
 prepare_headers() {
     local platform_name=$1
+    local sample_target_id=$2
     local target_headers_dir="${BUILD_DIR}/Headers_${platform_name}"
+    local sample_build_dir="${BUILD_DIR}/hermes_${sample_target_id}"
 
     rm -rf "${target_headers_dir}"
-    mkdir -p "${target_headers_dir}/hermes/Public" \
-             "${target_headers_dir}/hermes/cdp" \
-             "${target_headers_dir}/hermes/napi" \
+    mkdir -p "${target_headers_dir}/hermes" \
              "${target_headers_dir}/jsi"
 
+    # Hermes 内部头文件（ADT / Support / VM 等），供 API 头文件直接 include
+    cp -R "${SOURCE_TREE}/include/hermes/." "${target_headers_dir}/hermes/"
+
     # Hermes C++ API + JSI 头文件
+    mkdir -p "${target_headers_dir}/hermes/Public" \
+             "${target_headers_dir}/hermes/cdp"
     cp "${SOURCE_TREE}/public/hermes/Public/"*.h "${target_headers_dir}/hermes/Public/"
     cp "${SOURCE_TREE}/API/hermes/"*.h "${target_headers_dir}/hermes/"
     cp "${SOURCE_TREE}/API/hermes/cdp/"*.h "${target_headers_dir}/hermes/cdp/"
-    cp "${SOURCE_TREE}/include/hermes/napi/"*.h "${target_headers_dir}/hermes/napi/"
     cp "${SOURCE_TREE}/API/jsi/jsi/"*.h "${target_headers_dir}/jsi/"
+
+    # Hermes / LLVH 头文件依赖 llvh、llvh-c 以及各平台生成的配置头
+    cp -R "${SOURCE_TREE}/external/llvh/include/." "${target_headers_dir}/"
+    cp "${sample_build_dir}/external/llvh/include/llvh/Config/"*.h \
+       "${target_headers_dir}/llvh/Config/"
+    cp "${sample_build_dir}/lib/config/libhermesvm-config.h" \
+       "${target_headers_dir}/libhermesvm-config.h"
 
     # module.modulemap 放在模块头文件目录内（与 CSSH 一致），供 Swift / Clang 模块查找
     cat << 'EOF' > "${target_headers_dir}/hermes/module.modulemap"
 module hermes {
-    umbrella header "hermes.h"
+    header "hermes.h"
     export *
     requires cplusplus
 }
 EOF
 }
 
-prepare_headers "macos"
-prepare_headers "ios"
-prepare_headers "ios-simulator"
+prepare_headers "macos" "macos-arm64"
+prepare_headers "ios" "ios-arm64"
+prepare_headers "ios-simulator" "ios-sim-arm64"
 
 rm -rf "${OUTPUT_DIR}/hermes.xcframework"
 

@@ -194,6 +194,8 @@ compile_libvnc_single_arch() {
         -DWITH_JPEG=ON \
         -DJPEG_INCLUDE_DIR="${deps}/include" \
         -DJPEG_LIBRARY="${deps}/lib/libjpeg.a" \
+        -DTURBOJPEG_INCLUDE_DIR="${deps}/include" \
+        -DTURBOJPEG_LIBRARY="${deps}/lib/libturbojpeg.a" \
         -DWITH_PNG=ON \
         -DPNG_PNG_INCLUDE_DIR="${deps}/include" \
         -DPNG_INCLUDE_DIR="${deps}/include" \
@@ -219,9 +221,12 @@ compile_libvnc_single_arch() {
 
     cmake --build "${bdir}" --target vncclient
 
+    # libturbojpeg.a 已包含全部 libjpeg 符号（TURBOJPEG_SOURCES = JPEG_SOURCES + turbojpeg.c），
+    # 因此合并它即可同时满足 libvncclient 对 TurboJPEG 与 libjpeg 的引用。
+    # 注意不能同时合并 libjpeg.a，否则会产生重复符号。
     libtool -static -o "${target_out}/libvncclient.a" \
         "${bdir}/libvncclient.a" \
-        "${deps}/lib/libjpeg.a" \
+        "${deps}/lib/libturbojpeg.a" \
         "${deps}/lib/libpng.a" \
         "${deps}/lib/liblzo2.a"
 }

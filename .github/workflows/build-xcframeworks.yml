@@ -307,7 +307,7 @@ jobs:
           path: |
             Llama/llama.cpp
             Llama/xcframework/
-          key: llama-${{ env.LLAMA_VERSION_TAG }}-macos15-nodsym
+          key: llama-${{ env.LLAMA_VERSION_TAG }}-macos15-nodsym-${{ hashFiles('patches/llama-metal-embed-selfcontained.patch') }}
 
       - name: Clone llama.cpp sources
         if: steps.llama-cache.outputs.cache-hit != 'true'
@@ -316,10 +316,16 @@ jobs:
           mkdir -p Llama
           cd Llama
           git clone --depth 1 --branch ${LLAMA_VERSION_TAG} https://github.com/ggml-org/llama.cpp.git llama.cpp
+          # Make embedded Metal sources self-contained (see patch header): the runtime Metal
+          # compiler may not receive GGML_METAL_EMBED_LIBRARY and then fails with
+          # "fatal error: 'ggml-common.h' file not found".
+          git -C llama.cpp apply --verbose "${GITHUB_WORKSPACE}/patches/llama-metal-embed-selfcontained.patch"
 
       - name: Build Llama (official build-xcframework.sh)
         if: (inputs.build_libs == 'all' || contains(inputs.build_libs, 'llama')) && steps.llama-cache.outputs.cache-hit != 'true'
         working-directory: ./Llama/llama.cpp
+        env:
+          GGML_METAL_EMBED_LIBRARY: ON
         run: |
           ./build-xcframework.sh ios-sim ios-device macos
 
